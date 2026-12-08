@@ -190,6 +190,11 @@ local function New(Class, Props)
         end
     end
 
+    if Object:IsA("TextLabel") or Object:IsA("TextButton") or Object:IsA("TextBox") then
+        local applied = pcall(function() Object.FontFace = Library.Font end)
+        if not applied then Object.Font = Enum.Font.Code end
+    end
+
     if Props.Parent then
         local attached = pcall(function() Object.Parent = Props.Parent end)
         if not attached and Class == "ScreenGui" then
@@ -1022,6 +1027,68 @@ EnsureConfigDirectory()
 
 Library.Font = Font.fromEnum(Enum.Font.Code)
 
+local function ResolveLibraryFont()
+    local asset = (type(getcustomasset) == "function" and getcustomasset)
+        or (type(getsynasset) == "function" and getsynasset)
+    if not asset or type(readfile) ~= "function" or type(writefile) ~= "function" then
+        return nil, "Custom font assets unavailable"
+    end
+    local function valid(bytes)
+        return type(bytes) == "string" and #bytes > 1000 and #bytes < 20000000
+            and bytes:sub(1, 4) == string.char(0, 1, 0, 0)
+    end
+    local path
+    for _, candidate in ipairs({"UIv4_FusionPixel.ttf", "fusion-pixel-12px-proportional-latin.ttf", "DT_FusionPixel.ttf", "ttf/fusion-pixel-12px-proportional-latin.ttf"}) do
+        local ok, bytes = pcall(readfile, candidate)
+        if ok and valid(bytes) then
+            path = candidate
+            break
+        end
+    end
+    if not path then
+        local ok, bytes = pcall(function()
+            return game:HttpGet("https://raw.githubusercontent.com/NELESSk/UI-v4/refs/heads/main/fusion-pixel-12px-proportional-latin.ttf")
+        end)
+        if not ok or not valid(bytes) then
+            return nil, "Fusion Pixel TTF unavailable"
+        end
+        path = "UIv4_FusionPixel.ttf"
+        writefile(path, bytes)
+    end
+    local fontAsset = asset(path)
+    assert(type(fontAsset) == "string" and fontAsset ~= "", "Font asset registration failed")
+    local family = "UIv4_FusionPixel.font"
+    writefile(family, HttpService:JSONEncode({
+        name = "Fusion Pixel",
+        faces = {{name = "Regular", weight = 400, style = "Normal", assetId = fontAsset}}
+    }))
+    local familyAsset = asset(family)
+    assert(type(familyAsset) == "string" and familyAsset ~= "", "Font family registration failed")
+    return Font.new(familyAsset, Enum.FontWeight.Regular, Enum.FontStyle.Normal)
+end
+
+local fontOK, face, reason = pcall(ResolveLibraryFont)
+if fontOK and typeof(face) == "Font" then
+    Library.Font = face
+else
+    warn("[UI v4] Fusion Pixel: " .. tostring(fontOK and reason or face))
+end
+
+local function MeasureText(Message, Size, Bounds)
+    local ok, result = pcall(function()
+        local params = Instance.new("GetTextBoundsParams")
+        params.Text = tostring(Message)
+        params.Font = Library.Font
+        params.Size = Size
+        params.Width = Bounds.X
+        local measured = TextService:GetTextBoundsAsync(params)
+        params:Destroy()
+        return measured
+    end)
+    if ok and typeof(result) == "Vector2" then return result end
+    return TextService:GetTextSize(Message, Size, Enum.Font.Code, Bounds)
+end
+
 
 Library.Holder = New("ScreenGui", {
     Parent = GetHui(),
@@ -1101,7 +1168,7 @@ local function MeasureLogWidth(Message)
     local Measured = nil
 
     local Ok, Rect = pcall(function()
-        return TextService:GetTextSize(Message, LogStyle.TextSize, Enum.Font.Code, Vector2.new(4096, 48))
+        return MeasureText(Message, LogStyle.TextSize, Vector2.new(4096, 48))
     end)
     if Ok and Rect then
         Measured = Rect.X
@@ -1159,7 +1226,6 @@ Library.Notification = function(Self, Params)
         Parent = Panel,
         Position = UDim2.fromOffset(LogStyle.PaddingX, 0),
         Size = UDim2.new(1, -LogStyle.PaddingX * 2, 1, -1),
-        Font = Enum.Font.Code,
         TextSize = LogStyle.TextSize,
         TextColor3 = Color3.fromRGB(250, 250, 250),
         TextXAlignment = Enum.TextXAlignment.Left,
@@ -1265,7 +1331,6 @@ local TooltipText = New("TextLabel", {
     Position = UDim2.fromOffset(8, 5),
     Size = UDim2.new(1, -16, 1, -10),
     Text = "",
-    Font = Enum.Font.Code,
     TextSize = 12,
     TextColor3 = Color3.fromRGB(222, 222, 225),
     TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
@@ -1354,7 +1419,7 @@ local function TooltipShow(Object, Message)
     local TextWidth = MaxWidth - 16
     local TextSize
     local Ok, Result = pcall(function()
-        return TextService:GetTextSize(Message, 12, Enum.Font.Code, Vector2.new(TextWidth, 1000))
+        return MeasureText(Message, 12, Vector2.new(TextWidth, 1000))
     end)
     if Ok and Result then
         TextSize = Result
@@ -2255,7 +2320,7 @@ Library.Watermark = function(Self, Params)
 
     local function WidthForText(Message)
         local Ok, Bounds = pcall(function()
-            return TextService:GetTextSize(Message, TEXT_SIZE, Enum.Font.Code, Vector2.new(4096, 40))
+            return MeasureText(Message, TEXT_SIZE, Vector2.new(4096, 40))
         end)
         local TextWidth
         if Ok and Bounds then
@@ -2295,7 +2360,6 @@ Library.Watermark = function(Self, Params)
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(HORIZONTAL_PADDING, 0),
         Size = UDim2.new(1, -HORIZONTAL_PADDING * 2, 1, -1),
-        Font = Enum.Font.Code,
         TextSize = TEXT_SIZE,
         TextColor3 = WHITE,
         TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
