@@ -1166,8 +1166,8 @@ local LogStyle = {
     Height = 26,
     TextSize = 12,
     PaddingX = 7,
-    Enter = 0.32,
-    Exit = 0.64,
+    Enter = 0.14,
+    Exit = 0.92,
     MaxVisible = 5,
 }
 local OpenLogs = {}
@@ -1274,7 +1274,7 @@ Library.Notification = function(Self, Params)
         if Index then table.remove(OpenLogs, Index) end
         if not Slot.Parent then return end
 
-        local ExitInfo = TweenInfo.new(LogStyle.Exit, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+        local ExitInfo = TweenInfo.new(LogStyle.Exit, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
         local Leaving = TweenService:Create(Panel, ExitInfo, {
             Position = UDim2.new(1, Width + 22, 0, 0),
             BackgroundTransparency = 1,
@@ -3764,6 +3764,8 @@ Library.Page = function(Self, Params)
             Library:CloseAll()
         end)
 
+        local wheelTarget = 0
+        local wheelTween = nil
         Connect(UserInputService.InputChanged, function(Input)
             if Input.UserInputType ~= Enum.UserInputType.MouseWheel then return end
             if not Window.IsOpen or Window.Current ~= Page or not Holder.Visible or Drag then return end
@@ -3773,13 +3775,28 @@ Library.Page = function(Self, Params)
             local size = Scroll.AbsoluteSize
             if mouse.X < origin.X or mouse.X >= origin.X + size.X then return end
             if mouse.Y < origin.Y or mouse.Y >= origin.Y + size.Y then return end
-            local limit = math.max(0, Scroll.CanvasSize.Y.Offset - size.Y)
+            local limit = math.max(0, Scroll.CanvasSize.Y.Offset - Scroll.AbsoluteWindowSize.Y)
             if limit <= 0 then return end
             local step = Input.Position.Z
             if step == 0 then return end
-            local nextY = math.clamp(Scroll.CanvasPosition.Y - step * 52, 0, limit)
-            if math.abs(nextY - Scroll.CanvasPosition.Y) >= 1 then
-                Scroll.CanvasPosition = Vector2.new(0, math.round(nextY))
+            if not wheelTween then wheelTarget = Scroll.CanvasPosition.Y end
+            wheelTarget = math.clamp(wheelTarget - step * 68, 0, limit)
+            if wheelTween then wheelTween:Cancel() end
+            wheelTween = TweenService:Create(Scroll,
+                TweenInfo.new(0.27, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+                { CanvasPosition = Vector2.new(0, math.round(wheelTarget)) })
+            local currentTween = wheelTween
+            currentTween.Completed:Connect(function()
+                if wheelTween == currentTween then wheelTween = nil end
+            end)
+            currentTween:Play()
+        end)
+        Connect(Scroll:GetPropertyChangedSignal("CanvasSize"), function()
+            local limit = math.max(0, Scroll.CanvasSize.Y.Offset - Scroll.AbsoluteWindowSize.Y)
+            wheelTarget = math.clamp(wheelTarget, 0, limit)
+            if Scroll.CanvasPosition.Y > limit then
+                if wheelTween then wheelTween:Cancel(); wheelTween = nil end
+                Scroll.CanvasPosition = Vector2.new(0, math.round(limit))
             end
         end)
 
@@ -4289,16 +4306,16 @@ Library.Toggle = function(Self, Params)
         Parent = Row,
         Name = "ToggleCircle",
         AnchorPoint = Vector2.zero,
-        Position = UDim2.fromOffset(0, 1),
-        Size = UDim2.fromOffset(14, 14),
+        Position = UDim2.fromOffset(0, 2),
+        Size = UDim2.fromOffset(12, 12),
         BackgroundTransparency = 0,
         BackgroundColor3 = Color3.fromRGB(158, 158, 158),
         BorderSizePixel = 0,
     })
-    Corner(Box, 7)
+    Corner(Box, 6)
     local Center = New("Frame", {
         Parent = Box,
-        Position = UDim2.fromOffset(2, 2),
+        Position = UDim2.fromOffset(1, 1),
         Size = UDim2.fromOffset(10, 10),
         BackgroundColor3 = Theme.Background,
         BackgroundTransparency = 0,
@@ -4308,8 +4325,8 @@ Library.Toggle = function(Self, Params)
 
     local Label = New("TextLabel", {
         Parent = Row,
-        Position = UDim2.fromOffset(19, 0),
-        Size = UDim2.new(1, -19, 1, 0),
+        Position = UDim2.fromOffset(17, 0),
+        Size = UDim2.new(1, -17, 1, 0),
         TextXAlignment = Enum.TextXAlignment.Left,
         Text = Toggle.Name,
     })
@@ -4359,11 +4376,28 @@ Library.Toggle = function(Self, Params)
         Label.TextColor3 = TextColor
     end)
 
-    local function Animate()
+    local function PaintInstant()
         local BorderColor, TextColor = Colors()
-        Smooth(Box, "ToggleFill", { BackgroundColor3 = BorderColor }, 0.16, Enum.EasingStyle.Sine)
-        Smooth(Center, "ToggleCenter", { BackgroundTransparency = Toggle.Value and 1 or 0 }, 0.16, Enum.EasingStyle.Sine)
-        Smooth(Label, "ToggleText", { TextColor3 = TextColor }, 0.14, Enum.EasingStyle.Sine)
+        local channels = ActiveMotion[Box]
+        if channels and channels.ToggleFill then channels.ToggleFill:Cancel(); channels.ToggleFill = nil end
+        channels = ActiveMotion[Center]
+        if channels and channels.ToggleCenter then channels.ToggleCenter:Cancel(); channels.ToggleCenter = nil end
+        channels = ActiveMotion[Label]
+        if channels and channels.ToggleText then channels.ToggleText:Cancel(); channels.ToggleText = nil end
+        Box.BackgroundColor3 = BorderColor
+        Center.BackgroundTransparency = Toggle.Value and 1 or 0
+        Label.TextColor3 = TextColor
+    end
+
+    local function Animate()
+        if Library.ConfigRestoring then
+            PaintInstant()
+            return
+        end
+        local BorderColor, TextColor = Colors()
+        Smooth(Box, "ToggleFill", { BackgroundColor3 = BorderColor }, 0.14, Enum.EasingStyle.Sine)
+        Smooth(Center, "ToggleCenter", { BackgroundTransparency = Toggle.Value and 1 or 0 }, 0.14, Enum.EasingStyle.Sine)
+        Label.TextColor3 = TextColor
     end
 
     Connect(Row.MouseEnter, function() Hovered = true Animate() end)
@@ -4372,14 +4406,10 @@ Library.Toggle = function(Self, Params)
     function Toggle:Set(Bool)
         Toggle.Value = Bool and true or false
 
-        if Toggle.Initialized then
+        if Toggle.Initialized and not Library.ConfigRestoring then
             Animate()
         else
-
-            local BorderColor, TextColor = Colors()
-            Box.BackgroundColor3 = BorderColor
-            Center.BackgroundTransparency = Toggle.Value and 1 or 0
-            Label.TextColor3 = TextColor
+            PaintInstant()
             Toggle.Initialized = true
         end
 
@@ -4437,10 +4467,9 @@ Library.Toggle = function(Self, Params)
             Visible = Toggle.Value,
             LayoutOrder = 2,
         })
-        local Content = New("CanvasGroup", {
+        local Content = New("Frame", {
             Parent = Clip,
             BackgroundTransparency = 1,
-            GroupTransparency = Toggle.Value and 0 or 1,
             Position = UDim2.fromOffset(0, 4),
             Size = UDim2.new(1, 0, 0, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
@@ -4477,7 +4506,6 @@ Library.Toggle = function(Self, Params)
                 if Settings.FadeTween then Settings.FadeTween:Cancel(); Settings.FadeTween = nil end
                 Settings.HeightTarget = target
                 Clip.Size = UDim2.new(1, 0, 0, target)
-                Content.GroupTransparency = Settings.IsOpen and 0 or 1
                 Clip.Visible = Settings.IsOpen
                 return
             end
@@ -4509,27 +4537,19 @@ Library.Toggle = function(Self, Params)
         function Settings:SetOpen(Bool)
             Bool = Bool == true
             if Bool == Settings.IsOpen then
-                task.defer(function() if Clip.Parent then Resize(false) end end)
+                Resize(Library.ConfigRestoring == true)
                 return
             end
             if not Bool then Library:CloseAll() end
             Settings.IsOpen = Bool
             Settings.Motion += 1
             Clip.Visible = true
-            if Settings.FadeTween then Settings.FadeTween:Cancel(); Settings.FadeTween = nil end
-            local fade = TweenService:Create(Content,
-                TweenInfo.new(Bool and 0.28 or 0.16, Enum.EasingStyle.Sine,
-                    Enum.EasingDirection.Out),
-                { GroupTransparency = Bool and 0 or 1 })
-            Settings.FadeTween = fade
-            fade.Completed:Connect(function()
-                if Settings.FadeTween == fade then Settings.FadeTween = nil end
-            end)
-            fade:Play()
-            Resize(false)
-            task.defer(function()
-                if Clip.Parent then Resize(false) end
-            end)
+            Resize(Library.ConfigRestoring == true)
+            if not Library.ConfigRestoring then
+                task.defer(function()
+                    if Clip.Parent then Resize(false) end
+                end)
+            end
         end
         function Settings:Snap()
             Settings.IsOpen = Toggle.Value == true
@@ -4788,10 +4808,10 @@ Library.Slider = function(Self, Params)
         Percent = math.clamp(Percent, 0, 1)
         if not Changed and Slider.Initialized then return end
         Slider.TargetPercent = Percent
-        if Slider.Initialized then
+        if Slider.Initialized and not Library.ConfigRestoring then
             MovingSliders[Slider] = true
         else
-
+            MovingSliders[Slider] = nil
             Slider.DrawnPercent = Percent
             Fill.Size = UDim2.fromScale(Percent, 1)
             Slider.Initialized = true
@@ -5035,7 +5055,7 @@ Library.Dropdown = function(Self, Params)
         }
 
         function OptionData:ToggleState(State)
-            Tween(OptionButton, { TextColor3 = State == "Active" and Theme.Text or Theme["Option Text"] })
+            OptionButton.TextColor3 = State == "Active" and Theme.Text or Theme["Option Text"]
         end
 
         Themed(function()
@@ -5044,13 +5064,13 @@ Library.Dropdown = function(Self, Params)
 
         Connect(OptionButton.MouseEnter, function()
             if not OptionData.IsSelected then
-                Tween(OptionButton, { TextColor3 = Theme["Dim Text"] })
+                OptionButton.TextColor3 = Theme["Dim Text"]
             end
         end)
 
         Connect(OptionButton.MouseLeave, function()
             if not OptionData.IsSelected then
-                Tween(OptionButton, { TextColor3 = Theme["Option Text"] })
+                OptionButton.TextColor3 = Theme["Option Text"]
             end
         end)
 
