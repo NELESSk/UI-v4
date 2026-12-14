@@ -4324,25 +4324,35 @@ Library.Toggle = function(Self, Params)
     local Box = New("Frame", {
         Parent = Row,
         Name = "ToggleCircle",
-        Position = UDim2.fromOffset(0, 2),
-        Size = UDim2.fromOffset(12, 12),
+        Position = UDim2.fromOffset(0, 3),
+        Size = UDim2.fromOffset(10, 10),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
     })
-    Corner(Box, 6)
+    Corner(Box, 5)
     local CircleOutline = New("UIStroke", {
         Parent = Box,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
         LineJoinMode = Enum.LineJoinMode.Round,
-        Thickness = 0.75,
+        Thickness = 1,
         Transparency = 0,
         Color = Color3.fromRGB(158, 158, 158),
     })
+    local CenterDot = New("Frame", {
+        Parent = Box,
+        Name = "EnabledDot",
+        Position = UDim2.fromOffset(3, 3),
+        Size = UDim2.fromOffset(4, 4),
+        BorderSizePixel = 0,
+        BackgroundColor3 = Theme["Element Accent"],
+        BackgroundTransparency = 1,
+    })
+    Corner(CenterDot, 2)
 
     local Label = New("TextLabel", {
         Parent = Row,
-        Position = UDim2.fromOffset(17, 0),
-        Size = UDim2.new(1, -17, 1, 0),
+        Position = UDim2.fromOffset(15, 0),
+        Size = UDim2.new(1, -15, 1, 0),
         TextXAlignment = Enum.TextXAlignment.Left,
         Text = Toggle.Name,
     })
@@ -4387,6 +4397,8 @@ Library.Toggle = function(Self, Params)
     Themed(function()
         local BorderColor, TextColor = Colors()
         CircleOutline.Color = BorderColor
+        CenterDot.BackgroundColor3 = Theme["Element Accent"]
+        CenterDot.BackgroundTransparency = Toggle.Value and 0 or 1
         Label.TextColor3 = TextColor
     end)
 
@@ -4394,7 +4406,11 @@ Library.Toggle = function(Self, Params)
         local BorderColor, TextColor = Colors()
         local channels = ActiveMotion[CircleOutline]
         if channels and channels.ToggleRing then channels.ToggleRing:Cancel(); channels.ToggleRing = nil end
+        channels = ActiveMotion[CenterDot]
+        if channels and channels.ToggleDot then channels.ToggleDot:Cancel(); channels.ToggleDot = nil end
         CircleOutline.Color = BorderColor
+        CenterDot.BackgroundColor3 = Theme["Element Accent"]
+        CenterDot.BackgroundTransparency = Toggle.Value and 0 or 1
         Label.TextColor3 = TextColor
     end
 
@@ -4405,6 +4421,7 @@ Library.Toggle = function(Self, Params)
         end
         local BorderColor, TextColor = Colors()
         Smooth(CircleOutline, "ToggleRing", { Color = BorderColor }, 0.18, Enum.EasingStyle.Sine)
+        Smooth(CenterDot, "ToggleDot", { BackgroundTransparency = Toggle.Value and 0 or 1 }, 0.16, Enum.EasingStyle.Sine)
         Label.TextColor3 = TextColor
     end
 
