@@ -890,10 +890,17 @@ Library.GetConfig = function(Self)
     return HttpService:JSONEncode(Config)
 end
 
-Library.RefreshToggles = function(Self)
+Library.RefreshToggles = function(Self, Values)
     for _, Toggle in ipairs(Library.ToggleInstances or {}) do
         if Toggle and Toggle.Items and Toggle.Items.Toggle
             and Toggle.Items.Toggle.Instance.Parent and type(Toggle.Refresh) == "function" then
+            local value = type(Values) == "table" and Values[Toggle.Flag] or nil
+            if type(value) == "boolean" then
+                Toggle.Value = value
+                Library.Flags[Toggle.Flag] = value
+            elseif type(Library.Flags[Toggle.Flag]) == "boolean" then
+                Toggle.Value = Library.Flags[Toggle.Flag]
+            end
             Toggle:Refresh()
         end
     end
@@ -923,6 +930,9 @@ Library.LoadConfig = function(Self, Config)
         end)
         Library:RefreshToggles()
         Library.ConfigRestoring = false
+        task.defer(function()
+            if not Library.Unloaded then Library:RefreshToggles() end
+        end)
         if not Applied then error(Reason) end
     end)
     return Ok, Result
@@ -4398,6 +4408,7 @@ Library.Toggle = function(Self, Params)
         channels = ActiveMotion[Box]
         if channels and channels.ToggleFill then channels.ToggleFill:Cancel(); channels.ToggleFill = nil end
         CircleOutline.Color = BorderColor
+        CircleOutline.Transparency = 0
         Box.BackgroundColor3 = Theme["Element Accent"]
         Box.BackgroundTransparency = Toggle.Value and 0 or 1
         Label.TextColor3 = TextColor
@@ -4597,6 +4608,8 @@ Library.Toggle = function(Self, Params)
     Library.ToggleInstances = Library.ToggleInstances or {}
     Library.ToggleInstances[#Library.ToggleInstances + 1] = Toggle
     function Toggle:Refresh()
+        local value = Flags[Toggle.Flag]
+        if type(value) == "boolean" then Toggle.Value = value end
         PaintInstant()
         if Toggle.SettingsItem then Toggle.SettingsItem:Snap() end
     end
