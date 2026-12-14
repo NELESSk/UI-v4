@@ -3795,6 +3795,7 @@ Library.Page = function(Self, Params)
             Size = UDim2.new(0,0,1,0),
             CanvasSize = UDim2.new(0, 0, 0, 0),
             ScrollingDirection = Enum.ScrollingDirection.Y,
+            ScrollingEnabled = true,
             ScrollBarThickness = 0,
             Active = true,
         })
