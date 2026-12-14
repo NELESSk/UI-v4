@@ -11,7 +11,8 @@ local function ShowUIv4Error(message)
         gui.ResetOnSpawn = false
         gui.IgnoreGuiInset = true
         gui.DisplayOrder = 10000
-        gui.Parent = playerGui or game:GetService("CoreGui")
+        if not playerGui then return end
+        gui.Parent = playerGui
         local f = Instance.new("Frame")
         f.Size = UDim2.fromOffset(530, 190)
         f.Position = UDim2.new(.5, -265, .5, -95)
@@ -47,38 +48,21 @@ end
 local loaded, problem = xpcall(function()
 
 
-local Env = (type(getgenv) == "function" and getgenv()) or _G
+local Env = _G
 if Env.UIv4Library and type(Env.UIv4Library) == "table" and Env.UIv4Library.Exit then
     pcall(function() Env.UIv4Library:Exit() end)
 end
 
-local cloneref = cloneref or function(Object) return Object end
-
-
-local Players = cloneref(game:GetService("Players"))
-local UserInputService = cloneref(game:GetService("UserInputService"))
-local RunService = cloneref(game:GetService("RunService"))
-local HttpService = cloneref(game:GetService("HttpService"))
-local TweenService = cloneref(game:GetService("TweenService"))
-local TextService = cloneref(game:GetService("TextService"))
-local MarketplaceService = cloneref(game:GetService("MarketplaceService"))
-local Lighting = cloneref(game:GetService("Lighting"))
-local CoreGui = cloneref(game:GetService("CoreGui"))
-
-
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local HttpService = game:GetService("HttpService")
+local TweenService = game:GetService("TweenService")
+local TextService = game:GetService("TextService")
+local MarketplaceService = game:GetService("MarketplaceService")
+local Lighting = game:GetService("Lighting")
 local LocalPlayer = Players.LocalPlayer
-
-
-local function GetHui()
-
-    local gui = LocalPlayer and (LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 5))
-    if gui then return gui end
-    if type(gethui) == "function" then
-        local ok, parent = pcall(gethui)
-        if ok and typeof(parent) == "Instance" then return parent end
-    end
-    return CoreGui
-end
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
 local Library = {
     Flags = { },
@@ -147,6 +131,58 @@ local ConfigsFolder = Library.Directory .. Library.Folders.Configs
 
 local StrokeInner = (Enum.BorderStrokePosition and Enum.BorderStrokePosition.Inner) or nil
 
+local Pixel = {}
+do
+    function Pixel.offset(x, y)
+        return UDim2.fromOffset(math.round(x), math.round(y))
+    end
+
+    local boundScrolls = setmetatable({}, {__mode = "k"})
+    local function scrollAxis(value, limit)
+        limit = math.max(0, limit)
+        if value < 0 or value > limit + .001 then return value end
+        return math.min(math.round(value), math.floor(limit))
+    end
+    function Pixel.bindScroll(scroll)
+        if not scroll:IsA("ScrollingFrame") or boundScrolls[scroll] then return end
+        boundScrolls[scroll] = true
+        local function snap()
+            local at = scroll.CanvasPosition
+            if at.X % 1 == 0 and at.Y % 1 == 0 then return end
+            local limit = scroll.AbsoluteCanvasSize - scroll.AbsoluteWindowSize
+            local x, y = scrollAxis(at.X, limit.X), scrollAxis(at.Y, limit.Y)
+            if x ~= at.X or y ~= at.Y then scroll.CanvasPosition = Vector2.new(x, y) end
+        end
+        scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(snap)
+        snap()
+    end
+    function Pixel.panel()
+        local box = Instance.new("Frame")
+        box.BackgroundTransparency = 1
+        box.BorderSizePixel = 0
+        box.ClipsDescendants = true
+        local blend = Instance.new("CanvasGroup")
+        blend.Name = "Fade"
+        blend.BackgroundTransparency = 1
+        blend.BorderSizePixel = 0
+        blend.Size = UDim2.fromScale(1, 1)
+        blend.Visible = false
+        blend.Parent = box
+        local body = Instance.new("Frame")
+        body.Name = "Content"
+        body.Size = UDim2.fromScale(1, 1)
+        body.BorderSizePixel = 0
+        body.BackgroundTransparency = 1
+        body.Parent = box
+        blend:GetPropertyChangedSignal("GroupTransparency"):Connect(function()
+            local fading = blend.GroupTransparency > 0
+            if blend.Visible == fading or not blend.Parent then return end
+            body.Parent = fading and blend or box
+            blend.Visible = fading
+        end)
+        return box, body, blend
+    end
+end
 local function New(Class, Props)
 
     local ok, Object = pcall(Instance.new, Class)
@@ -193,6 +229,8 @@ local function New(Class, Props)
     if Object:IsA("TextLabel") or Object:IsA("TextButton") or Object:IsA("TextBox") then
         local applied = pcall(function() Object.FontFace = Library.Font end)
         if not applied then Object.Font = Enum.Font.Code end
+        Object.TextScaled = false
+        Object.TextSize = math.max(1, math.round(Object.TextSize))
     end
 
     if Props.Parent then
@@ -204,6 +242,7 @@ local function New(Class, Props)
             error("Cannot parent " .. tostring(Class), 2)
         end
     end
+    if Class == "ScrollingFrame" then Pixel.bindScroll(Object) end
     return Object
 end
 
@@ -354,7 +393,7 @@ local function FadeInfo(Kind)
     )
 end
 
-local function Fader(Root, UseScale, Kind)
+local function Fader(Root, _UseScale, Kind)
     local Fade = {
         Open = Root.Visible,
         Snapshot = nil,
@@ -364,8 +403,6 @@ local function Fader(Root, UseScale, Kind)
 
     local Driver = Instance.new("NumberValue")
     Driver.Value = Fade.Open and 1 or 0
-
-    local Scale = UseScale and New("UIScale", { Parent = Root }) or nil
 
     local function DetachShadows()
         for _, Object in Root:GetDescendants() do
@@ -411,10 +448,6 @@ local function Fader(Root, UseScale, Kind)
             for Property, Value in Entry[2] do
                 Object[Property] = Value + (1 - Value) * (1 - Alpha)
             end
-        end
-
-        if Scale then
-            Scale.Scale = 0.97 + 0.03 * Alpha
         end
     end
 
@@ -555,7 +588,7 @@ local function FixedScrollbar(Scroll, Host, RightOffset, TopInset, BottomInset)
         if TotalRange <= 0 or UsableTrack <= 0 then return end
         local RelativeY = Y - Track.AbsolutePosition.Y - ThumbHeight / 2
         local Fraction = math.clamp(RelativeY / UsableTrack, 0, 1)
-        Scroll.CanvasPosition = Vector2.new(Scroll.CanvasPosition.X, Fraction * TotalRange)
+        Scroll.CanvasPosition = Vector2.new(Scroll.CanvasPosition.X, math.round(Fraction * TotalRange))
     end
 
     Connect(Track.InputBegan, function(Input)
@@ -580,7 +613,7 @@ local function FixedScrollbar(Scroll, Host, RightOffset, TopInset, BottomInset)
         if Dragging and IsMove(Input) and TotalRange > 0 and UsableTrack > 0 then
             local Delta = Input.Position.Y - DragStartY
             local NextY = math.clamp(DragStartScroll + Delta / UsableTrack * TotalRange, 0, TotalRange)
-            Scroll.CanvasPosition = Vector2.new(Scroll.CanvasPosition.X, NextY)
+            Scroll.CanvasPosition = Vector2.new(Scroll.CanvasPosition.X, math.round(NextY))
         end
     end)
     Connect(UserInputService.InputEnded, function(Input)
@@ -618,7 +651,7 @@ local function PlaceBelow(Popup, Anchor, OffsetY, AlignRight)
         X = Position.X + Anchor.AbsoluteSize.X - Popup.AbsoluteSize.X
     end
 
-    Popup.Position = UDim2.fromOffset(X, Position.Y + Anchor.AbsoluteSize.Y + (OffsetY or 4))
+    Popup.Position = Pixel.offset(X, Position.Y + Anchor.AbsoluteSize.Y + (OffsetY or 4))
 end
 
 local function Round(Number, Step)
@@ -718,32 +751,59 @@ local function MainGradient(Label)
     return Gradient
 end
 
-local function Draggable(Handle, Target)
-    local Dragging, DragStart, StartPosition = false, nil, nil
+local function Draggable(Handle, Target, OnGrab)
+    local Parent = Target.Parent
+    local Anchor, Home = Target.AnchorPoint, Target.Position
+    local Base, Pointer, Origin, Initial, Last
+    local function Stop()
+        Pointer, Origin, Initial, Last = nil, nil, nil, nil
+    end
+    local function Place(Reset)
+        if not Target.Parent then return end
+        local Area, Size = Parent.AbsoluteSize, Target.AbsoluteSize
+        if Area.X < 1 or Area.Y < 1 then return end
+        local NewBase = Pixel.offset(
+            Home.X.Scale * Area.X + Home.X.Offset - Size.X * Anchor.X,
+            Home.Y.Scale * Area.Y + Home.Y.Offset - Size.Y * Anchor.Y)
+        local Moved = not Reset and Base and Target.Position - Base or UDim2.fromOffset(0,0)
+        Base = NewBase
+        Target.AnchorPoint = Vector2.zero
+        local Goal = Base + Moved
+        if Target.Position ~= Goal then Target.Position = Goal end
+        if Pointer then Origin, Initial = Goal, Last end
+    end
+    local function Resize() Place(false) end
+    Connect(Parent:GetPropertyChangedSignal("AbsoluteSize"), Resize)
+    Connect(Target:GetPropertyChangedSignal("AbsoluteSize"), Resize)
+    Place(true)
 
     Connect(Handle.InputBegan, function(Input)
-        if IsClick(Input) then
-            Dragging = true
-            DragStart = Input.Position
-            StartPosition = Target.Position
-        end
+        if Pointer or not IsClick(Input) or not Target.Parent then return end
+        if OnGrab then OnGrab() end
+        Pointer, Origin, Initial, Last = Input, Target.Position, Input.Position, Input.Position
     end)
-
-    Connect(UserInputService.InputEnded, function(Input)
-        if IsClick(Input) then
-            Dragging = false
-        end
-    end)
-
     Connect(UserInputService.InputChanged, function(Input)
-        if Dragging and IsMove(Input) then
-            local Delta = Input.Position - DragStart
-            Target.Position = UDim2.new(
-                StartPosition.X.Scale, StartPosition.X.Offset + Delta.X,
-                StartPosition.Y.Scale, StartPosition.Y.Offset + Delta.Y
-            )
+        if not Pointer then return end
+        if not Target.Parent or not Target.Visible then Stop() return end
+        if Pointer.UserInputType == Enum.UserInputType.Touch then
+            if Input ~= Pointer then return end
+        elseif Input.UserInputType ~= Enum.UserInputType.MouseMovement then
+            return
         end
+        Last = Input.Position
+        local Delta = Last - Initial
+        local Goal = Pixel.offset(Origin.X.Offset + Delta.X, Origin.Y.Offset + Delta.Y)
+        if Target.Position ~= Goal then Target.Position = Goal end
     end)
+    Connect(UserInputService.InputEnded, function(Input)
+        if Pointer and (Input == Pointer or (Pointer.UserInputType == Enum.UserInputType.MouseButton1
+                and Input.UserInputType == Enum.UserInputType.MouseButton1)) then Stop() end
+    end)
+    Connect(UserInputService.WindowFocusReleased, Stop)
+    Connect(Target:GetPropertyChangedSignal("Visible"), function()
+        if not Target.Visible then Stop() end
+    end)
+    return function() Stop() Place(true) end, Stop
 end
 
 local KeyNames = {
@@ -797,6 +857,7 @@ Library.CloseAll = function(Self, Except)
     end
 end
 
+local GalleryRoots = {}
 Library.Exit = function(Self)
     if Library.WindowAccentMotion then
         Library.WindowAccentMotion:Cancel()
@@ -810,6 +871,8 @@ Library.Exit = function(Self)
         task.cancel(Thread)
     end
 
+    for _, Layer in ipairs(GalleryRoots) do Layer:Destroy() end
+    table.clear(GalleryRoots)
     for _, Object in { Library.Holder, Library.PopupHolder, Library.DragHolder, Library.Blur } do
         if Object then pcall(function() Object:Destroy() end) end
     end
@@ -1027,53 +1090,6 @@ EnsureConfigDirectory()
 
 Library.Font = Font.fromEnum(Enum.Font.Code)
 
-local function ResolveLibraryFont()
-    local asset = (type(getcustomasset) == "function" and getcustomasset)
-        or (type(getsynasset) == "function" and getsynasset)
-    if not asset or type(readfile) ~= "function" or type(writefile) ~= "function" then
-        return nil, "Custom font assets unavailable"
-    end
-    local function valid(bytes)
-        return type(bytes) == "string" and #bytes > 1000 and #bytes < 20000000
-            and bytes:sub(1, 4) == string.char(0, 1, 0, 0)
-    end
-    local path
-    for _, candidate in ipairs({"UIv4_FusionPixel.ttf", "fusion-pixel-12px-proportional-latin.ttf", "DT_FusionPixel.ttf", "ttf/fusion-pixel-12px-proportional-latin.ttf"}) do
-        local ok, bytes = pcall(readfile, candidate)
-        if ok and valid(bytes) then
-            path = candidate
-            break
-        end
-    end
-    if not path then
-        local ok, bytes = pcall(function()
-            return game:HttpGet("https://raw.githubusercontent.com/NELESSk/UI-v4/refs/heads/main/fusion-pixel-12px-proportional-latin.ttf")
-        end)
-        if not ok or not valid(bytes) then
-            return nil, "Fusion Pixel TTF unavailable"
-        end
-        path = "UIv4_FusionPixel.ttf"
-        writefile(path, bytes)
-    end
-    local fontAsset = asset(path)
-    assert(type(fontAsset) == "string" and fontAsset ~= "", "Font asset registration failed")
-    local family = "UIv4_FusionPixel.font"
-    writefile(family, HttpService:JSONEncode({
-        name = "Fusion Pixel",
-        faces = {{name = "Regular", weight = 400, style = "Normal", assetId = fontAsset}}
-    }))
-    local familyAsset = asset(family)
-    assert(type(familyAsset) == "string" and familyAsset ~= "", "Font family registration failed")
-    return Font.new(familyAsset, Enum.FontWeight.Regular, Enum.FontStyle.Normal)
-end
-
-local fontOK, face, reason = pcall(ResolveLibraryFont)
-if fontOK and typeof(face) == "Font" then
-    Library.Font = face
-else
-    warn("[UI v4] Fusion Pixel: " .. tostring(fontOK and reason or face))
-end
-
 local function MeasureText(Message, Size, Bounds)
     local ok, result = pcall(function()
         local params = Instance.new("GetTextBoundsParams")
@@ -1091,7 +1107,7 @@ end
 
 
 Library.Holder = New("ScreenGui", {
-    Parent = GetHui(),
+    Parent = PlayerGui,
     IgnoreGuiInset = true,
     ResetOnSpawn = false,
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
@@ -1099,7 +1115,7 @@ Library.Holder = New("ScreenGui", {
 })
 
 Library.PopupHolder = New("ScreenGui", {
-    Parent = GetHui(),
+    Parent = PlayerGui,
     IgnoreGuiInset = true,
     ResetOnSpawn = false,
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
@@ -1107,7 +1123,7 @@ Library.PopupHolder = New("ScreenGui", {
 })
 
 Library.DragHolder = New("ScreenGui", {
-    Parent = GetHui(),
+    Parent = PlayerGui,
     IgnoreGuiInset = true,
     ResetOnSpawn = false,
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
@@ -1369,7 +1385,7 @@ local function TooltipPosition()
         Y = math.floor(Cursor.Y - Height - 12)
     end
     Y = math.clamp(Y, 4, math.max(4, Screen.Y - Height - 4))
-    TooltipBox.Position = UDim2.fromOffset(X, Y)
+    TooltipBox.Position = Pixel.offset(X, Y)
 end
 
 local function TooltipFade(Visible)
@@ -1477,7 +1493,6 @@ Connect(UserInputService.InputBegan, function(Input)
         HoverHelp:Hide()
     end
 end)
-
 
 
 local Drag = nil
@@ -1673,7 +1688,7 @@ Connect(RunService.RenderStepped, function(Delta)
     local Origin = Library.DragHolder.AbsolutePosition
 
     Drag.Position = Drag.Position:Lerp(Mouse - Drag.Offset, math.min(Delta * 24, 1))
-    Drag.Section.Frame.Position = UDim2.fromOffset(Drag.Position.X - Origin.X, Drag.Position.Y - Origin.Y)
+    Drag.Section.Frame.Position = Pixel.offset(Drag.Position.X - Origin.X, Drag.Position.Y - Origin.Y)
 
     local Column, Index = SlotAt(Mouse)
 
@@ -1690,8 +1705,16 @@ Connect(RunService.RenderStepped, function(Delta)
         end
 
         if Direction ~= 0 then
-            local Limit = math.max(Scroll.AbsoluteCanvasSize.Y - Scroll.AbsoluteWindowSize.Y, 0)
-            Scroll.CanvasPosition = Vector2.new(0, math.clamp(Scroll.CanvasPosition.Y + Direction * 320 * Delta, 0, Limit))
+            local Limit = math.max(0, math.floor(Scroll.AbsoluteCanvasSize.Y - Scroll.AbsoluteWindowSize.Y))
+            if Drag.Scroll ~= Scroll then
+                Drag.Scroll, Drag.ScrollRemainder = Scroll, 0
+            end
+            local Y = math.clamp(Scroll.CanvasPosition.Y + Drag.ScrollRemainder + Direction * 320 * Delta, 0, Limit)
+            local Drawn = math.round(Y)
+            Drag.ScrollRemainder = Y - Drawn
+            if Scroll.CanvasPosition.Y ~= Drawn then Scroll.CanvasPosition = Vector2.new(0, Drawn) end
+        else
+            Drag.Scroll, Drag.ScrollRemainder = nil, 0
         end
     end
 
@@ -2650,7 +2673,7 @@ Library.KeybindList = function(Self, Params)
         Text = KeybindList.Name,
     })
     TitleGradient(Title)
-    Draggable(Title, Frame)
+    local ResetList = Draggable(Title, Frame)
 
     local Content = New("Frame", {
         Parent = Frame,
@@ -2672,7 +2695,7 @@ Library.KeybindList = function(Self, Params)
         ListFader:Set(Bool)
     end
 
-    function KeybindList:Center() end
+    function KeybindList:Center() ResetList() end
 
     function KeybindList:Add(Name, Mode)
         local Entry = { }
@@ -3445,7 +3468,7 @@ Library.EspPreview = function(Self, Params)
     Preview.Items = { Window = Wrap(Frame), Image = Wrap(Image) }
 
     Frame.Visible = Library.MenuOpen
-    local Entry = { Frame = Frame, Enabled = true, Fader = Fader(Frame, true, "Window") }
+    local Entry = { Frame = Frame, Enabled = true, Fader = Fader(Frame, false, "Window") }
     table.insert(Library.Floating, Entry)
 
     function Preview:SetImage(Id)
@@ -3477,18 +3500,15 @@ Library.Window = function(Self, Params)
     Window.Window = Window
 
 
-    local Camera = workspace.CurrentCamera
-    local Viewport = Camera and Camera.ViewportSize
-    if Viewport and Viewport.X > 320 and Viewport.Y > 420 then
-        local RequestedWidth = Window.Size.X.Offset
-        local RequestedHeight = Window.Size.Y.Offset
-        if Window.Size.X.Scale == 0 and Window.Size.Y.Scale == 0 then
-            Window.Size = UDim2.fromOffset(
-                math.min(RequestedWidth, math.max(320, Viewport.X - 24)),
-                math.min(RequestedHeight, math.max(400, Viewport.Y - 30))
-            )
-        end
+    local RequestedSize = Window.Size
+    local function FitWindow()
+        local Area = Library.Holder.AbsoluteSize
+        if Area.X <= 1 or Area.Y <= 1 then return end
+        Window.Size = Pixel.offset(
+            math.clamp(Area.X * RequestedSize.X.Scale + RequestedSize.X.Offset, 1, math.max(1, Area.X-24)),
+            math.clamp(Area.Y * RequestedSize.Y.Scale + RequestedSize.Y.Offset, 1, math.max(1, Area.Y-30)))
     end
+    FitWindow()
 
     local Plain = (Window.Name:gsub("<[^>]->", ""))
     Library.Name = Plain:match("^%s*(.-)%s*|") or Plain
@@ -3504,9 +3524,9 @@ Library.Window = function(Self, Params)
     })
     local Main = New("Frame", {
         Parent = Shell,
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5),
-        Size = Window.Size,
+        AnchorPoint = Vector2.zero,
+        Position = UDim2.fromOffset(0, 0),
+        Size = UDim2.fromScale(1, 1),
         BackgroundTransparency = 0,
     })
     Themed(function() Main.BackgroundColor3 = Theme.Background end)
@@ -3564,7 +3584,11 @@ Library.Window = function(Self, Params)
         TextStrokeTransparency = 1,
         Text = Window.Name,
     })
-    Draggable(Title, Shell)
+    Connect(Library.Holder:GetPropertyChangedSignal("AbsoluteSize"), function()
+        FitWindow()
+        Shell.Size = Window.Size
+    end)
+    local CenterShell = Draggable(Title, Shell)
 
     local Content = New("Frame", {
         Parent = Main,
@@ -3616,7 +3640,6 @@ Library.Window = function(Self, Params)
 
 
     Window.Fader = Fader(Main, false, "Window")
-    local RestPosition = Shell.Position
     local FadeGeneration = 0
 
     local function AnimateEdge(Show, Instant)
@@ -3687,9 +3710,7 @@ Library.Window = function(Self, Params)
     end
 
     function Window:Center()
-        Shell.AnchorPoint = Vector2.new(0.5, 0.5)
-        RestPosition = UDim2.fromScale(0.5, 0.5)
-        Shell.Position = RestPosition
+        CenterShell()
     end
 
     function Window:SetText(Text)
@@ -3764,14 +3785,23 @@ Library.Page = function(Self, Params)
         local Scroll = New("ScrollingFrame", {
             Parent = Holder,
             BackgroundTransparency = 1,
-            Position = Index == 1 and UDim2.new(0, 0, 0, 0) or UDim2.new(0.5, 5, 0, 0),
-            Size = UDim2.new(0.5, -5, 1, 0),
+            Position = UDim2.fromOffset(0,0),
+            Size = UDim2.new(0,0,1,0),
             CanvasSize = UDim2.new(0, 0, 0, 0),
             ScrollingDirection = Enum.ScrollingDirection.Y,
             ScrollBarThickness = 0,
             Active = true,
         })
 
+        local function FitColumn()
+            local Available = math.max(0, math.round(Holder.AbsoluteSize.X) - 10)
+            local LeftWidth = math.floor(Available / 2)
+            local Width = Index == 1 and LeftWidth or Available - LeftWidth
+            Scroll.Position = UDim2.fromOffset(Index == 1 and 0 or LeftWidth + 10, 0)
+            Scroll.Size = UDim2.new(0, Width, 1, 0)
+        end
+        Connect(Holder:GetPropertyChangedSignal("AbsoluteSize"), FitColumn)
+        FitColumn()
         Connect(Scroll:GetPropertyChangedSignal("CanvasPosition"), function()
             Library:CloseAll()
         end)
@@ -3794,7 +3824,7 @@ Library.Page = function(Self, Params)
                         Glide(Item, "Position", { Position = UDim2.fromOffset(2, Y) }, Instant or Item == Snap)
                     end
 
-                    Y += Item.Height + 8
+                    Y += math.round(Item.Height) + 8
                 end
             end
 
@@ -4100,7 +4130,7 @@ Library.Section = function(Self, Params)
         Section.Column = nil
         Frame.Parent = Library.DragHolder
 
-        Glide(Section, "Position", { Position = UDim2.fromOffset(Position.X, Position.Y) }, true)
+        Glide(Section, "Position", { Position = Pixel.offset(Position.X, Position.Y) }, true)
         Glide(Section, "Size", { Size = UDim2.fromOffset(Size.X, Size.Y) }, true)
     end
 
@@ -4143,7 +4173,7 @@ Library.Section = function(Self, Params)
 
         local Goal = Scroll.AbsolutePosition - Scroll.CanvasPosition - Origin + Vector2.new(2, Section.Y)
         Glide(Section, "Size", { Size = UDim2.fromOffset(Scroll.AbsoluteSize.X - 4, Section.Height) })
-        Glide(Section, "Position", { Position = UDim2.fromOffset(Goal.X, Goal.Y) }).Completed:Connect(function(State)
+        Glide(Section, "Position", { Position = Pixel.offset(Goal.X, Goal.Y) }).Completed:Connect(function(State)
             if State == Enum.PlaybackState.Completed and Section.State == "Landing" then
                 Section:Settle()
             end
@@ -4168,8 +4198,8 @@ Library.Section = function(Self, Params)
         Frame.Parent = Library.Holder
         Frame.ZIndex = NextOrder() + 1
 
-        Glide(Section, "Position", { Position = UDim2.fromOffset(Position.X, Position.Y) }, true)
-        Glide(Section, "Position", { Position = UDim2.fromOffset(Goal.X, Goal.Y) })
+        Glide(Section, "Position", { Position = Pixel.offset(Position.X, Position.Y) }, true)
+        Glide(Section, "Position", { Position = Pixel.offset(Goal.X, Goal.Y) })
         Glide(Section, "Size", { Size = UDim2.fromOffset(Width, Height) })
     end
 
@@ -5392,7 +5422,459 @@ Library.Textbox = function(Self, Params)
 end
 
 
+Library.SkinChanger = function(Self, Params)
+    Params = Params or {}
+    local galleryGui = New("ScreenGui", {
+        Parent = PlayerGui, Name = "UIv4_SkinChanger", Enabled = false,
+        IgnoreGuiInset = true, ResetOnSpawn = false,
+        DisplayOrder = Library.Holder.DisplayOrder + 35,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    })
+    table.insert(GalleryRoots, galleryGui)
+    local theme = Library.Theme or {}
+    local C = {
+        window = theme.Window or theme.Background or Color3.fromRGB(9,9,10),
+        surface = theme.Background or Color3.fromRGB(17,17,19),
+        card = theme.Hover or Color3.fromRGB(23,23,26),
+        stroke = theme.Outline or theme.Border or Color3.fromRGB(48,48,53),
+        text = theme.Text or Color3.fromRGB(241,241,245),
+        dim = theme["Dim Text"] or Color3.fromRGB(147,147,155),
+        highlight = theme["Element Accent"] or Color3.fromRGB(210,210,220),
+    }
 
+    local galleryFont = Library.Font
+
+
+    local function border(gui, color, size)
+        local b = Instance.new("UIStroke")
+        b.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        b.Color = color or C.stroke
+        b.Thickness = size or 1
+        b.Transparency = 0.25
+        b.Parent = gui
+        return b
+    end
+    local function newGui(className, parent, props)
+        local obj = Instance.new(className)
+        for k, v in pairs(props or {}) do obj[k] = v end
+        obj.Parent = parent
+        return obj
+    end
+    local function textLabel(parent, textValue, textSize, alignment, color)
+        return newGui("TextLabel", parent, {
+            BackgroundTransparency = 1,
+            Text = textValue, TextColor3 = color or C.text,
+            FontFace = galleryFont, TextSize = textSize or 13,
+            TextXAlignment = alignment or Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Center, BorderSizePixel = 0,
+            TextScaled = false, TextWrapped = false,
+            TextStrokeTransparency = 1,
+        })
+    end
+    local function textButton(parent, value, size)
+        local btn = newGui("TextButton", parent, {
+            BackgroundColor3 = C.surface, BorderSizePixel = 0,
+            Text = value, TextColor3 = C.text, TextSize = size or 13,
+            FontFace = galleryFont, AutoButtonColor = false,
+            TextScaled = false, TextWrapped = false,
+            TextStrokeTransparency = 1,
+        })
+
+        border(btn)
+        return btn
+    end
+    local stage = newGui("Frame", galleryGui, {
+        Size = UDim2.fromScale(1,1), BackgroundTransparency = 1,
+        Active = false, ZIndex = 1,
+    })
+    local shadow = newGui("Frame", stage, {
+        AnchorPoint = Vector2.new(0,0), Position = UDim2.fromOffset(0,0),
+        Size = UDim2.fromOffset(636, 496), BackgroundColor3 = Color3.new(0,0,0),
+        BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 1,
+    })
+
+    local windowRoot, window, windowFade = Pixel.panel()
+    windowRoot.Size = UDim2.fromOffset(624,484)
+    windowRoot.ZIndex = 2
+    windowRoot.Parent = stage
+    window.BackgroundColor3 = C.window
+    window.BackgroundTransparency = 0
+    window.Active = true
+    windowFade.GroupTransparency = 1
+    border(window, C.stroke)
+    local accentBar = newGui("Frame", window, {
+        Size = UDim2.new(1,0,0,1), Position = UDim2.fromOffset(0,0),
+        BackgroundColor3=C.highlight, BorderSizePixel=0, ZIndex=8,
+    })
+    local top = newGui("Frame", window, {
+        Position = UDim2.fromOffset(14,7), Size = UDim2.new(1,-28,0,31),
+        BackgroundTransparency = 1, Active = true, ZIndex = 3,
+    })
+    local title = textLabel(top, "SKINS", 14)
+    title.FontFace = galleryFont
+    title.Position = UDim2.fromOffset(0,0)
+    title.Size = UDim2.new(1,-135,1,0)
+    local topHint = textLabel(top,"",11,Enum.TextXAlignment.Right,C.dim)
+    topHint.Visible = true
+    topHint.Position = UDim2.new(1,-147,0,0)
+    topHint.Size = UDim2.fromOffset(103,31)
+    local closeButton = textButton(top,"×",18)
+    closeButton.Size = UDim2.fromOffset(26,24)
+    closeButton.Position = UDim2.new(1,-26,0,4)
+    newGui("Frame", window, {
+        Position=UDim2.fromOffset(14,44),Size=UDim2.new(1,-28,0,1),
+        BackgroundColor3=C.stroke, BorderSizePixel=0,
+    })
+    local categoryTabs = newGui("Frame", window, {
+        Position=UDim2.fromOffset(14,51), Size=UDim2.new(1,-28,0,32),
+        BackgroundTransparency=1,
+    })
+    local tabNames = Params.Tabs or {{"Melee","Melee"},{"Weapon","Weapons"},{"Cloth","Clothing"}}
+    local tabButtons = {}
+    for i, pair in ipairs(tabNames) do
+        local button = textButton(categoryTabs, pair[1], 12)
+        button.Size = UDim2.fromOffset(192,26)
+        button.Position = UDim2.fromOffset((i-1)*200,0)
+        button.BackgroundColor3 = C.surface
+        tabButtons[pair[2]] = button
+    end
+    local tabIndicator = newGui("Frame", categoryTabs, {
+        Position=UDim2.fromOffset(0,30), Size=UDim2.fromOffset(192,1),
+        BackgroundColor3=C.text, BorderSizePixel=0,
+    })
+
+    local galleryRoot, galleryPage, galleryFade = Pixel.panel()
+    galleryRoot.Position = UDim2.fromOffset(14,92)
+    galleryRoot.Size = UDim2.new(1,-28,1,-102)
+    galleryRoot.Parent = window
+    local galleryCaption = textLabel(galleryPage,"No items",12,Enum.TextXAlignment.Center,C.dim)
+    galleryCaption.Visible=false
+    galleryCaption.Size = UDim2.new(1,0,0,23)
+    local gridScroll = newGui("ScrollingFrame",galleryPage,{
+        Position=UDim2.fromOffset(0,0), Size=UDim2.new(1,0,1,0),
+        CanvasSize=UDim2.new(0,0,0,0), AutomaticCanvasSize=Enum.AutomaticSize.Y,
+        ScrollBarThickness=3, ScrollBarImageColor3=C.dim,
+        ScrollingDirection=Enum.ScrollingDirection.Y,
+        BackgroundTransparency=1, BorderSizePixel=0, Active=true,
+    })
+    local grid = newGui("UIGridLayout",gridScroll,{
+        CellSize=UDim2.fromOffset(111,95),CellPadding=UDim2.fromOffset(6,7),
+        SortOrder=Enum.SortOrder.LayoutOrder,
+    })
+    local detailRoot, detailPage, detailFade = Pixel.panel()
+    detailRoot.Position = galleryRoot.Position
+    detailRoot.Size = galleryRoot.Size
+    detailRoot.Visible = false
+    detailRoot.Parent = window
+    local back = textButton(detailPage,"‹",24)
+    back.Position=UDim2.fromOffset(0,0);back.Size=UDim2.fromOffset(29,27)
+    local detailTitle = textLabel(detailPage,"",13)
+    detailTitle.FontFace=galleryFont
+    detailTitle.Position=UDim2.fromOffset(37,0)
+    detailTitle.Size=UDim2.new(1,-37,0,27)
+    local previewBackground = newGui("Frame",detailPage,{
+        Position=UDim2.fromOffset(0,34), Size=UDim2.new(1,0,1,-166),
+        BackgroundColor3=C.surface,BorderSizePixel=0,
+        ClipsDescendants=true,
+    })
+
+    border(previewBackground)
+    local strip = newGui("ScrollingFrame",detailPage,{
+        Position=UDim2.new(0,0,1,-99), Size=UDim2.new(1,0,0,92),
+        BackgroundTransparency=1,BorderSizePixel=0,
+        CanvasSize=UDim2.new(0,0,0,0),
+        AutomaticCanvasSize=Enum.AutomaticSize.X,
+        ScrollingDirection=Enum.ScrollingDirection.X,
+        ScrollBarThickness=3,ScrollBarImageColor3=C.dim,Active=true,
+    })
+    newGui("UIListLayout",strip,{
+        FillDirection=Enum.FillDirection.Horizontal,
+        HorizontalAlignment=Enum.HorizontalAlignment.Left,
+        SortOrder=Enum.SortOrder.LayoutOrder,Padding=UDim.new(0,6),
+    })
+    Pixel.bindScroll(gridScroll)
+    Pixel.bindScroll(strip)
+
+    local gallery = {
+        Items = {Window = Wrap(windowRoot), Title = Wrap(title), Grid = Wrap(gridScroll),
+            Variants = Wrap(strip), Preview = Wrap(previewBackground)},
+        IsOpen = false, Selected = {}, Category = tabNames[1][2],
+    }
+    local catalog = Params.Catalog or {}
+    local offsets, variantsAt = {}, {}
+    local current, pageTween, fadeTween, shadowTween
+    local revision = 0
+    local previewImage = newGui("ImageLabel", previewBackground, {
+        BackgroundTransparency=1, BorderSizePixel=0, ScaleType=Enum.ScaleType.Fit,
+        Position=UDim2.fromOffset(10,10), Size=UDim2.new(1,-20,1,-20),
+    })
+    local previewGradient = newGui("UIGradient",previewImage,{Rotation=24})
+    local function paint(sample, gradient, data, fallback)
+        local image = data.Image or (fallback and fallback.Image)
+        local color = data.Color or (fallback and fallback.Color) or C.card
+        sample.Image = image or ""
+        sample.BackgroundTransparency = image and 1 or 0
+        sample.BackgroundColor3 = Color3.new(1,1,1)
+        gradient.Enabled = not image
+        if not image then
+            gradient.Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, color:Lerp(C.window,.66)),
+                ColorSequenceKeypoint.new(.55,color),
+                ColorSequenceKeypoint.new(1, color:Lerp(C.text,.25)),
+            })
+        end
+    end
+    local function finishPages()
+        if pageTween then pageTween:Cancel() pageTween=nil end
+        galleryRoot.Visible = current == nil
+        detailRoot.Visible = current ~= nil
+        galleryFade.GroupTransparency = 0
+        detailFade.GroupTransparency = 0
+    end
+    local function showPage()
+        finishPages()
+        if not gallery.IsOpen then return end
+        local group = current and detailFade or galleryFade
+        group.GroupTransparency = 1
+        pageTween = TweenService:Create(group,TweenInfo.new(.15,Enum.EasingStyle.Quad,
+            Enum.EasingDirection.Out),{GroupTransparency=0})
+        pageTween:Play()
+    end
+    local function stopFade()
+        revision = revision + 1
+        if fadeTween then fadeTween:Cancel() fadeTween=nil end
+        if shadowTween then shadowTween:Cancel() shadowTween=nil end
+    end
+    local function grab()
+        if not gallery.IsOpen then return end
+        stopFade()
+        windowFade.GroupTransparency = 0
+        shadow.BackgroundTransparency = .90
+        finishPages()
+    end
+    local function placeShadow()
+        local p = windowRoot.Position
+        shadow.Position = Pixel.offset(p.X.Offset-6, p.Y.Offset-6)
+    end
+    local function resize()
+        local area = stage.AbsoluteSize
+        if area.X < 1 or area.Y < 1 then return end
+        local w = math.max(1,math.min(624,math.floor(area.X)-16))
+        local h = math.max(1,math.min(484,math.floor(area.Y)-16))
+        windowRoot.Size = UDim2.fromOffset(w,h)
+        shadow.Size = UDim2.fromOffset(w+12,h+12)
+        local usable = math.max(1, w-28)
+        for i,pair in ipairs(tabNames) do
+            local x = math.floor((i-1)*(usable+8)/#tabNames)
+            local right = math.floor(i*(usable+8)/#tabNames)-8
+            local button = tabButtons[pair[2]]
+            button.Position = UDim2.fromOffset(x,0)
+            button.Size = UDim2.fromOffset(math.max(1,right-x),26)
+            if pair[2] == gallery.Category then
+                tabIndicator.Position = UDim2.fromOffset(x,30)
+                tabIndicator.Size = UDim2.fromOffset(button.Size.X.Offset,1)
+            end
+        end
+        local columns = math.clamp(math.floor((usable+3)/111),1,5)
+        local cardWidth = math.max(1, math.floor((usable-4-6*(columns-1))/columns))
+        grid.CellSize = UDim2.fromOffset(cardWidth,95)
+        grid.FillDirectionMaxCells = columns
+        grid.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    end
+    windowRoot.Position = UDim2.fromScale(.5,.5)
+    windowRoot.AnchorPoint = Vector2.new(.5,.5)
+    Connect(stage:GetPropertyChangedSignal("AbsoluteSize"),resize)
+    Connect(windowRoot:GetPropertyChangedSignal("Position"),placeShadow)
+    resize()
+    local center, stopDrag = Draggable(top,windowRoot,grab)
+    placeShadow()
+    function gallery:Center() center() placeShadow() end
+
+    local function clear(list)
+        for _,child in ipairs(list:GetChildren()) do
+            if child:IsA("GuiObject") then child:Destroy() end
+        end
+    end
+    local function card(list, info, index, width, height, base)
+        local button = textButton(list,"",11)
+        button.LayoutOrder = index
+        button.Size = UDim2.fromOffset(width,height)
+        local sample = newGui("ImageLabel",button,{
+            Position=UDim2.fromOffset(5,4),Size=UDim2.new(1,-10,1,-31),
+            BorderSizePixel=0,ScaleType=Enum.ScaleType.Fit,
+        })
+        local gradient = newGui("UIGradient",sample,{Rotation=24})
+        paint(sample,gradient,info,base)
+        local caption = textLabel(button,info.Name,11,Enum.TextXAlignment.Center)
+        caption.Position = UDim2.new(0,4,1,-24)
+        caption.Size = UDim2.new(1,-8,0,19)
+        caption.TextTruncate=Enum.TextTruncate.AtEnd
+        if list==gridScroll then caption.FontFace=Font.fromEnum(Enum.Font.GothamMedium) end
+        return button
+    end
+    local function saveScroll()
+        if current then variantsAt[current]=math.round(strip.CanvasPosition.X)
+        else offsets[gallery.Category]=math.round(gridScroll.CanvasPosition.Y) end
+    end
+    local function showDetails(info)
+        saveScroll()
+        current=info
+        detailTitle.Text=info.Name
+        clear(strip)
+        local options=info.Variants or {}
+        if #options == 0 then options={info} end
+        local buttons={}
+        local function selectVariant(index,notify)
+            local item=options[index]
+            gallery.Selected[info]=index
+            for i,button in ipairs(buttons) do
+                button.BackgroundColor3 = i == index and C.card or C.surface
+                button:FindFirstChildOfClass("UIStroke").Color = i==index and C.highlight or C.stroke
+            end
+            paint(previewImage,previewGradient,item,info)
+            topHint.Text=tostring(index).." / "..tostring(#options)
+            if notify then SafeCall(Params.OnSelect,gallery.Category,info,item) end
+        end
+        for index,item in ipairs(options) do
+            local button=card(strip,item,index,110,84,info)
+            buttons[index]=button
+            button.Activated:Connect(function() selectVariant(index,true) end)
+        end
+        selectVariant(math.clamp(gallery.Selected[info] or 1,1,#options),false)
+        showPage()
+        task.defer(function()
+            if current==info and strip.Parent then strip.CanvasPosition=Vector2.new(variantsAt[info] or 0,0) end
+        end)
+    end
+    local function openCatalog(key)
+        saveScroll()
+        current=nil
+        gallery.Category=key
+        local items=catalog[key] or {}
+        topHint.Text=tostring(#items)
+        for category,button in pairs(tabButtons) do
+            button.BackgroundColor3 = category==key and C.card or C.surface
+            button.TextColor3 = category==key and C.text or C.dim
+        end
+        clear(gridScroll)
+        galleryCaption.Visible=#items==0
+        for i,info in ipairs(items) do
+            local button=card(gridScroll,info,i,111,95)
+            button.Activated:Connect(function() showDetails(info) end)
+        end
+        resize()
+        showPage()
+        task.defer(function()
+            if gallery.Category==key and not current and gridScroll.Parent then
+                gridScroll.CanvasPosition=Vector2.new(0,offsets[key] or 0)
+            end
+        end)
+    end
+    function gallery:SetOpen(value)
+        value=value==true
+        if value==self.IsOpen then return end
+        self.IsOpen=value
+        stopFade()
+        stopDrag()
+        local ticket=revision
+        if value then
+            galleryGui.Enabled=true
+            resize()
+            placeShadow()
+            finishPages()
+        else
+            saveScroll()
+        end
+        local info=TweenInfo.new(value and .18 or .16,Enum.EasingStyle.Quad,Enum.EasingDirection.Out)
+        fadeTween=TweenService:Create(windowFade,info,{GroupTransparency=value and 0 or 1})
+        shadowTween=TweenService:Create(shadow,info,{BackgroundTransparency=value and .9 or 1})
+        fadeTween.Completed:Once(function(status)
+            if revision==ticket and not self.IsOpen and status==Enum.PlaybackState.Completed then
+                galleryGui.Enabled=false
+            end
+        end)
+        fadeTween:Play()
+        shadowTween:Play()
+    end
+    function gallery:SetCatalog(items)
+        catalog=items or {}
+        self.Selected={}
+        openCatalog(self.Category)
+    end
+    function gallery:SetCategory(key)
+        if tabButtons[key] then openCatalog(key) end
+    end
+    function gallery:Back() if current then openCatalog(self.Category) end end
+    for key,button in pairs(tabButtons) do
+        Connect(button.Activated,function() gallery:SetCategory(key) end)
+    end
+    Connect(back.Activated,function() gallery:Back() end)
+    Connect(closeButton.Activated,function() gallery:SetOpen(false) end)
+    Connect(strip.InputChanged,function(input)
+        if input.UserInputType==Enum.UserInputType.MouseWheel and current and gallery.IsOpen then
+            local limit=math.max(0,math.floor(strip.AbsoluteCanvasSize.X-strip.AbsoluteWindowSize.X))
+            local x=math.round(strip.CanvasPosition.X - input.Position.Z*62)
+            strip.CanvasPosition=Vector2.new(math.clamp(x,0,limit),0)
+        end
+    end)
+    openCatalog(gallery.Category)
+    if Params.Open then gallery:SetOpen(true) end
+    return gallery
+end
+
+function Library:Showcase()
+    local window=self:Window({Name="UI v4",Size=UDim2.fromOffset(566,420)})
+    local page=window:Page({Name="Visuals"})
+    local colors={"Graphite","Dune","Moss","Lagoon","Frost","Cobalt","Iris","Rose","Amber","Copper"}
+    local finishes={"Original","Matte","Pearl","Chrome","Carbon","Satin","Neon","Pastel"}
+    local catalog = {Melee={},Weapons={},Clothing={}}
+    for n,key in ipairs({"Melee","Weapons","Clothing"}) do
+        for i=1,25 do
+            local hue=((i-1)*.117+n*.076)%1
+            local name=colors[(i-1)%#colors+1].." "..string.format("%02d",i)
+            local entry={Name=name,Color=Color3.fromHSV(hue,.52,.78),Variants={}}
+            for j,finish in ipairs(finishes) do
+                entry.Variants[j]={Name=finish,Color=j==1 and entry.Color
+                    or Color3.fromHSV((hue+.037*j)%1,.24+(j%4)*.17,.54+(j%5)*.11)}
+            end
+            table.insert(catalog[key],entry)
+        end
+    end
+    local left=page:Section({Name="SkinChanger",Side=1})
+    local right=page:Section({Name="Interface",Side=2})
+    local choice=left:Label({Name="Preview colors"})
+    local gallery=self:SkinChanger({Catalog=catalog,OnSelect=function(_,item,variant)
+        choice:SetText(item.Name.." / "..variant.Name)
+    end})
+    left:Button({Name="Open Gallery",Callback=function() gallery:SetOpen(true) end})
+    left:Button({Name="Center Gallery",Callback=function() gallery:Center() end})
+    right:Button({Name="Center Window",Callback=function() window:Center() end})
+    right:Button({Name="Notification",Callback=function()
+        self:Notification({Name="UI v4",Time=2})
+    end})
+    local watermark=self:Watermark({Name="UI v4"})
+    right:Toggle({Name="Watermark",Flag="demo_watermark",Default=true,Callback=function(v)
+        watermark:SetVisibility(v)
+    end})
+    local keys=self:KeybindList({Name="KEY BINDS"})
+    keys:Add("Menu","RShift"):SetStatus(true)
+    right:Toggle({Name="Key Binds",Flag="demo_keys",Default=false,Callback=function(v)
+        keys:SetVisibility(v)
+    end})
+    local typePage=window:Page({Name="Typography"})
+    for i=1,2 do
+        local samples=typePage:Section({Name=i==1 and "Captions" or "Values",Side=i})
+        for row=1,26 do
+            samples:Label({Name=i==1 and (colors[(row-1)%#colors+1].." / "..finishes[(row-1)%#finishes+1])
+                or string.format("%02d     %03d px     %d%%",row,8+row,row*3)})
+        end
+    end
+    return window,gallery
+end
+
+if typeof(script)=="Instance" and script:IsA("LocalScript") then
+    Library:Showcase()
+end
 Env.UIv4Library = Library
 return Library
 end, function(err)
