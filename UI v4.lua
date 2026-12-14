@@ -890,23 +890,41 @@ Library.GetConfig = function(Self)
     return HttpService:JSONEncode(Config)
 end
 
+Library.RefreshToggles = function(Self)
+    for _, Toggle in ipairs(Library.ToggleInstances or {}) do
+        if Toggle and Toggle.Items and Toggle.Items.Toggle
+            and Toggle.Items.Toggle.Instance.Parent and type(Toggle.Refresh) == "function" then
+            Toggle:Refresh()
+        end
+    end
+end
+
 Library.LoadConfig = function(Self, Config)
     local Ok, Result = pcall(function()
         local Decoded = HttpService:JSONDecode(Config)
-
-        for Index, Value in Decoded do
-            local SetFunction = Library.SetFlags[Index]
-
-            if SetFunction then
-                if type(Value) == "table" and Value.Color then
-                    SetFunction(Value.Color, Value.Alpha)
-                else
-                    SetFunction(Value)
+        if type(Decoded) ~= "table" then error("Invalid config data") end
+        Library.ConfigRestoring = true
+        local Applied, Reason = pcall(function()
+            for _, Toggle in ipairs(Library.ToggleInstances or {}) do
+                if Decoded[Toggle.Flag] == nil then
+                    Toggle:Set(Toggle.Default)
                 end
             end
-        end
+            for Index, Value in pairs(Decoded) do
+                local SetFunction = Library.SetFlags[Index]
+                if SetFunction then
+                    if type(Value) == "table" and Value.Color then
+                        SetFunction(Value.Color, Value.Alpha)
+                    else
+                        SetFunction(Value)
+                    end
+                end
+            end
+        end)
+        Library:RefreshToggles()
+        Library.ConfigRestoring = false
+        if not Applied then error(Reason) end
     end)
-
     return Ok, Result
 end
 
@@ -2379,6 +2397,7 @@ Library.Watermark = function(Self, Params)
         Position = UDim2.fromOffset(HORIZONTAL_PADDING, 0),
         Size = UDim2.new(1, -HORIZONTAL_PADDING * 2, 1, -1),
         TextSize = TEXT_SIZE,
+        Font = Enum.Font.GothamMedium,
         TextColor3 = WHITE,
         TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
         TextStrokeTransparency = 1,
@@ -4305,23 +4324,20 @@ Library.Toggle = function(Self, Params)
     local Box = New("Frame", {
         Parent = Row,
         Name = "ToggleCircle",
-        AnchorPoint = Vector2.zero,
         Position = UDim2.fromOffset(0, 2),
         Size = UDim2.fromOffset(12, 12),
-        BackgroundTransparency = 0,
-        BackgroundColor3 = Color3.fromRGB(158, 158, 158),
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
     })
     Corner(Box, 6)
-    local Center = New("Frame", {
+    local CircleOutline = New("UIStroke", {
         Parent = Box,
-        Position = UDim2.fromOffset(1, 1),
-        Size = UDim2.fromOffset(10, 10),
-        BackgroundColor3 = Theme.Background,
-        BackgroundTransparency = 0,
-        BorderSizePixel = 0,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        LineJoinMode = Enum.LineJoinMode.Round,
+        Thickness = 0.75,
+        Transparency = 0,
+        Color = Color3.fromRGB(158, 158, 158),
     })
-    Corner(Center, 5)
 
     local Label = New("TextLabel", {
         Parent = Row,
@@ -4370,22 +4386,15 @@ Library.Toggle = function(Self, Params)
 
     Themed(function()
         local BorderColor, TextColor = Colors()
-        Box.BackgroundColor3 = BorderColor
-        Center.BackgroundColor3 = Theme.Background
-        Center.BackgroundTransparency = Toggle.Value and 1 or 0
+        CircleOutline.Color = BorderColor
         Label.TextColor3 = TextColor
     end)
 
     local function PaintInstant()
         local BorderColor, TextColor = Colors()
-        local channels = ActiveMotion[Box]
-        if channels and channels.ToggleFill then channels.ToggleFill:Cancel(); channels.ToggleFill = nil end
-        channels = ActiveMotion[Center]
-        if channels and channels.ToggleCenter then channels.ToggleCenter:Cancel(); channels.ToggleCenter = nil end
-        channels = ActiveMotion[Label]
-        if channels and channels.ToggleText then channels.ToggleText:Cancel(); channels.ToggleText = nil end
-        Box.BackgroundColor3 = BorderColor
-        Center.BackgroundTransparency = Toggle.Value and 1 or 0
+        local channels = ActiveMotion[CircleOutline]
+        if channels and channels.ToggleRing then channels.ToggleRing:Cancel(); channels.ToggleRing = nil end
+        CircleOutline.Color = BorderColor
         Label.TextColor3 = TextColor
     end
 
@@ -4395,8 +4404,7 @@ Library.Toggle = function(Self, Params)
             return
         end
         local BorderColor, TextColor = Colors()
-        Smooth(Box, "ToggleFill", { BackgroundColor3 = BorderColor }, 0.14, Enum.EasingStyle.Sine)
-        Smooth(Center, "ToggleCenter", { BackgroundTransparency = Toggle.Value and 1 or 0 }, 0.14, Enum.EasingStyle.Sine)
+        Smooth(CircleOutline, "ToggleRing", { Color = BorderColor }, 0.18, Enum.EasingStyle.Sine)
         Label.TextColor3 = TextColor
     end
 
@@ -4579,6 +4587,12 @@ Library.Toggle = function(Self, Params)
 
     SetFlags[Toggle.Flag] = function(Value)
         Toggle:Set(Value)
+    end
+    Library.ToggleInstances = Library.ToggleInstances or {}
+    Library.ToggleInstances[#Library.ToggleInstances + 1] = Toggle
+    function Toggle:Refresh()
+        PaintInstant()
+        if Toggle.SettingsItem then Toggle.SettingsItem:Snap() end
     end
 
     return setmetatable(Toggle, Library)
