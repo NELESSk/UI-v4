@@ -1,33 +1,3 @@
-
-
-
-
-
-
-Результаты
-
-GUI_PixelFix.patch
-Документ
-
-UI_v4_PixelFix.txt
-Документ
-
-UI_v4_PixelFix.lua
-Код
-
-UI_v4_Original.txt
-Документ
-
-UI_v4_Original.lua
-Код
-
-Источники
-
-Double_Tap_v2_v86_Luarmor_Macros_Optimized_No_Comments.txt
-
-UI_v4_PixelFix.txt
-
-UI_v4_PixelFix.lua
 local UI_TITLE = "UI v4 Developer discord : @nelessk"
 
 local function ShowUIv4Error(message)
