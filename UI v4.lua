@@ -443,9 +443,14 @@ local function Fader(Root, _UseScale, Kind)
     end
 
     local function Apply(Alpha)
+        local Indicators = Library.ToggleIndicators
         for _, Entry in Fade.Snapshot do
             local Object = Entry[1]
+            local Toggle = Indicators and Indicators[Object]
             for Property, Value in Entry[2] do
+                if Property == "BackgroundTransparency" and Toggle then
+                    Value = Toggle.Value and 0 or 1
+                end
                 Object[Property] = Value + (1 - Value) * (1 - Alpha)
             end
         end
@@ -466,6 +471,15 @@ local function Fader(Root, _UseScale, Kind)
             end
             Fade.Snapshot = nil
             RestoreShadows()
+            local Indicators = Library.ToggleIndicators
+            if Indicators then
+                for _, Child in Root:GetDescendants() do
+                    local Toggle = Indicators[Child]
+                    if Toggle then
+                        Child.BackgroundTransparency = Toggle.Value and 0 or 1
+                    end
+                end
+            end
         else
             Root.Visible = false
         end
@@ -4340,6 +4354,8 @@ Library.Toggle = function(Self, Params)
         BorderSizePixel = 0,
     })
     Corner(Box, 5)
+    Library.ToggleIndicators = Library.ToggleIndicators or setmetatable({}, {__mode = "k"})
+    Library.ToggleIndicators[Box] = Toggle
     local CircleOutline = New("UIStroke", {
         Parent = Box,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
