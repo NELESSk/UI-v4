@@ -403,22 +403,20 @@ local function Fader(Root, _UseScale, Kind)
     end
 
     local function Capture()
-        local Snapshot = { }
-        local Objects = Root:GetDescendants()
-        table.insert(Objects, Root)
-
-        for _, Object in Objects do
+        local Snapshot = {}
+        local function Visit(Object)
+            if Object ~= Root and Object:IsA("GuiObject") and not Object.Visible then return end
             local Properties = FadeProperties(Object)
-
             if Properties then
-                local Values = { }
-                for _, Property in Properties do
+                local Values = {}
+                for _, Property in ipairs(Properties) do
                     Values[Property] = Object[Property]
                 end
-                table.insert(Snapshot, { Object, Values })
+                table.insert(Snapshot, {Object, Values})
             end
+            for _, Child in ipairs(Object:GetChildren()) do Visit(Child) end
         end
-
+        Visit(Root)
         return Snapshot
     end
 
@@ -440,15 +438,10 @@ local function Fader(Root, _UseScale, Kind)
     local function Settle()
         Fade.Tween = nil
 
-        if Fade.Open then
-            if Fade.Snapshot then
-                Apply(1)
-            end
-            Fade.Snapshot = nil
-            RestoreShadows()
-        else
-            Root.Visible = false
-        end
+        if not Fade.Open then Root.Visible = false end
+        if Fade.Snapshot then Apply(1) end
+        Fade.Snapshot = nil
+        RestoreShadows()
     end
 
     function Fade:Set(Bool)
@@ -1111,22 +1104,30 @@ Library.DragHolder = New("ScreenGui", {
 })
 
 
-Library.NotifHolder = New("Frame", {
+local Notifications = New("Frame", {
     Parent = Library.Holder,
     BackgroundTransparency = 1,
     AnchorPoint = Vector2.new(1, 0),
     Position = UDim2.new(1, -14, 0, 14),
     Size = UDim2.new(1, -28, 1, -28),
-    ClipsDescendants = false,
+    Active = false,
+    Interactable = false,
+    ClipsDescendants = true,
 })
-
-New("UIListLayout", {
-    Parent = Library.NotifHolder,
+Library.NotifHolder = Notifications
+local NotificationList = New("UIListLayout", {
+    Parent = Notifications,
     VerticalAlignment = Enum.VerticalAlignment.Top,
     HorizontalAlignment = Enum.HorizontalAlignment.Right,
     SortOrder = Enum.SortOrder.LayoutOrder,
     Padding = UDim.new(0, 5),
 })
+local function AlignNotifications()
+    local overflow = NotificationList.AbsoluteContentSize.Y > Notifications.AbsoluteSize.Y
+    NotificationList.VerticalAlignment = overflow and Enum.VerticalAlignment.Bottom or Enum.VerticalAlignment.Top
+end
+Connect(NotificationList:GetPropertyChangedSignal("AbsoluteContentSize"), AlignNotifications)
+Connect(Notifications:GetPropertyChangedSignal("AbsoluteSize"), AlignNotifications)
 
 Connect(RunService.RenderStepped, function()
     for _, Frame in Library.OpenFrames do
@@ -3673,17 +3674,16 @@ Library.Window = function(Self, Params)
         RunService.Heartbeat:Once(function()
             pending[scroll] = nil
             if not scroll.Parent or not Window.IsOpen or Window.Current ~= entry.page
-                or scroll.CanvasPosition ~= entry.start or not scroll.ScrollingEnabled then return end
-            if horizontal then
-                local x = math.clamp(entry.start.X - entry.amount * 64, 0, TabRange())
-                scroll.CanvasPosition = Vector2.new(x, 0)
-            else
-                local height = scroll.AbsoluteWindowSize.Y
-                if height <= 0 then height = scroll.AbsoluteSize.Y end
-                local limit = math.max(0, scroll.CanvasSize.Y.Offset - height)
-                local y = math.clamp(entry.start.Y - entry.amount * 48, 0, limit)
-                scroll.CanvasPosition = Vector2.new(0, y)
-            end
+                or not scroll.ScrollingEnabled or entry.amount == 0 then return end
+            local height = scroll.AbsoluteWindowSize.Y
+            if height <= 0 then height = scroll.AbsoluteSize.Y end
+            local limit = horizontal and TabRange() or math.max(0, scroll.CanvasSize.Y.Offset - height)
+            local step = horizontal and 64 or math.clamp(height * 0.18, 72, 108)
+            local start = horizontal and entry.start.X or entry.start.Y
+            local current = horizontal and scroll.CanvasPosition.X or scroll.CanvasPosition.Y
+            local goal = math.clamp(start - entry.amount * step, 0, limit)
+            if (entry.amount < 0 and current >= goal) or (entry.amount > 0 and current <= goal) then return end
+            scroll.CanvasPosition = horizontal and Vector2.new(goal, 0) or Vector2.new(0, goal)
         end)
     end
 
@@ -3886,7 +3886,12 @@ Library.Page = function(Self, Params)
             CanvasSize = UDim2.new(0, 0, 0, 0),
             ScrollingDirection = Enum.ScrollingDirection.Y,
             ScrollingEnabled = true,
-            ScrollBarThickness = 0,
+            ScrollBarThickness = 4,
+            ScrollBarImageColor3 = Color3.fromRGB(100, 100, 105),
+            ScrollBarImageTransparency = 0.18,
+            VerticalScrollBarInset = Enum.ScrollBarInset.Always,
+            ElasticBehavior = Enum.ElasticBehavior.Never,
+            ClipsDescendants = true,
             Active = true,
         })
 
@@ -3912,21 +3917,41 @@ Library.Page = function(Self, Params)
 
         function Data:Layout(Instant, Snap)
             local Y = 2
-
-            for _, Item in Data.Items do
+            for _, Item in ipairs(Data.Items) do
                 Item.Y = Y
-
                 if not Item.Hidden then
                     if Item.State ~= "Landing" then
-                        Glide(Item, "Position", { Position = UDim2.fromOffset(2, Y) }, Instant or Item == Snap)
+                        local position = UDim2.fromOffset(2, Y)
+                        if Item.Frame.Position ~= position then
+                            Glide(Item, "Position", { Position = position }, true)
+                        end
                     end
-
-                    Y += math.round(Item.Height) + 8
+                    Y = Y + math.ceil(Item.Height) + 8
                 end
             end
-
-            Scroll.CanvasSize = UDim2.fromOffset(0, math.max(Y - 6, 0))
+            local total = math.max(0, Y - 6)
+            local previous = Scroll.CanvasSize.Y.Offset
+            if previous ~= total then
+                Scroll.CanvasSize = UDim2.fromOffset(0, total)
+                if total < previous and Scroll.AbsoluteWindowSize.Y > 0 then
+                    local limit = math.max(0, total - Scroll.AbsoluteWindowSize.Y)
+                    if Scroll.CanvasPosition.Y > limit then Scroll.CanvasPosition = Vector2.new(0, limit) end
+                end
+            end
         end
+
+        local function RefreshColumn()
+            if not Scroll.Parent or not Holder.Visible then return end
+            FitColumn()
+            for _, Item in ipairs(Data.Items) do
+                if Item.RefreshHeight and not Item.Hidden then Item.RefreshHeight() end
+            end
+            Data:Layout(true)
+        end
+        Connect(Holder:GetPropertyChangedSignal("Visible"), function()
+            if Holder.Visible then task.defer(RefreshColumn) end
+        end)
+        Connect(Scroll:GetPropertyChangedSignal("AbsoluteWindowSize"), RefreshColumn)
 
         return Data
     end
@@ -4015,6 +4040,49 @@ Library.Page = function(Self, Params)
 end
 
 
+local function StackHeight(container, layout)
+    local height, count = 0, 0
+    for _, row in ipairs(container:GetChildren()) do
+        if row:IsA("GuiObject") and row.Visible then
+            local size = row.Size.Y
+            local h = size.Offset
+            if size.Scale ~= 0 or row.AutomaticSize == Enum.AutomaticSize.Y
+                or row.AutomaticSize == Enum.AutomaticSize.XY then
+                h = math.max(h, row.AbsoluteSize.Y)
+            end
+            height = height + math.max(0, h)
+            count = count + 1
+        end
+    end
+    local padding = math.max(0, count - 1) * layout.Padding.Offset
+    return math.ceil(height + padding)
+end
+
+local function WatchStack(container, layout, refresh)
+    local queued = false
+    local function changed()
+        if queued then return end
+        queued = true
+        task.defer(function()
+            queued = false
+            if container.Parent then refresh() end
+        end)
+    end
+    local tracked = setmetatable({}, {__mode = "k"})
+    local function watch(row)
+        if not row:IsA("GuiObject") or tracked[row] then return end
+        tracked[row] = true
+        Connect(row:GetPropertyChangedSignal("Visible"), changed)
+        Connect(row:GetPropertyChangedSignal("Size"), changed)
+        changed()
+    end
+    Connect(container.ChildAdded, watch)
+    Connect(container.ChildRemoved, changed)
+    Connect(layout:GetPropertyChangedSignal("AbsoluteContentSize"), changed)
+    Connect(layout:GetPropertyChangedSignal("Padding"), changed)
+    for _, row in ipairs(container:GetChildren()) do watch(row) end
+end
+
 Library.Section = function(Self, Params)
     Params = Params or { }
 
@@ -4082,19 +4150,43 @@ Library.Section = function(Self, Params)
     })
     Themed(function() Title.TextColor3 = Theme.Text end)
 
-    local Body = New("ScrollingFrame", {
+    local FloatingScroll
+    local Body = New("Frame", {
         Parent = Frame,
         BackgroundTransparency = 1,
         Position = UDim2.fromOffset(10, 28),
-        Size = UDim2.new(1, -20, 1, -38),
-        CanvasSize = UDim2.new(0, 0, 0, 0),
-        ScrollingDirection = Enum.ScrollingDirection.Y,
-        ScrollingEnabled = false,
+        Size = UDim2.new(1, -20, 0, 4),
         Active = false,
-        ScrollBarThickness = 0,
     })
 
-    FixedScrollbar(Body, Frame, 9, 28, 10)
+    local function PlaceBody(floating)
+        if floating and not FloatingScroll then
+            FloatingScroll = New("ScrollingFrame", {
+                Parent = Frame,
+                BackgroundTransparency = 1,
+                Position = UDim2.fromOffset(10, 28),
+                Size = UDim2.new(1, -20, 1, -38),
+                CanvasSize = UDim2.fromOffset(0, 0),
+                ScrollingDirection = Enum.ScrollingDirection.Y,
+                ScrollBarThickness = 0,
+                Active = true,
+            })
+            FixedScrollbar(FloatingScroll, Frame, 9, 28, 10)
+            Connect(FloatingScroll:GetPropertyChangedSignal("CanvasPosition"), function()
+                Library:CloseAll()
+            end)
+        end
+        local h = math.max(4, Section.Height - 38)
+        if FloatingScroll then
+            FloatingScroll.Visible = floating
+            FloatingScroll.ScrollingEnabled = floating
+            FloatingScroll.CanvasSize = UDim2.fromOffset(0, h)
+        end
+        Body.Parent = floating and FloatingScroll or Frame
+        Body.Position = floating and UDim2.fromOffset(0, 0) or UDim2.fromOffset(10, 28)
+        Body.Size = UDim2.new(1, floating and 0 or -20, 0, h)
+    end
+
     New("UIPadding", {
         Parent = Body,
         PaddingTop = UDim.new(0, 2),
@@ -4146,8 +4238,7 @@ Library.Section = function(Self, Params)
         Section.State = State
         Accent.Visible = Loose
         Grip.Visible = Floating
-        Body.ScrollingEnabled = Floating
-        Body.Active = Floating
+        PlaceBody(Floating)
         Library.ShadowWanted[Shadow] = Loose
         Shadow.Parent = Loose and Frame or nil
 
@@ -4159,10 +4250,14 @@ Library.Section = function(Self, Params)
     end
 
     local function Measure()
-        local Content = List.AbsoluteContentSize.Y
-
+        local Content = StackHeight(Body, List)
+        local changed = Section.Height ~= Content + 42
         Section.Height = Content + 42
-        Body.CanvasSize = UDim2.fromOffset(0, Content + 4)
+        local floating = Section.State == "Floating"
+        local width = floating and 0 or -20
+        local size = UDim2.new(1, width, 0, Content + 4)
+        if Body.Size ~= size then Body.Size = size end
+        if FloatingScroll then FloatingScroll.CanvasSize = UDim2.fromOffset(0, Content + 4) end
 
         if Section.State == "Floating" and Section.FloatSize then
             local Clamped = Section:ClampFloatSize(Section.FloatSize)
@@ -4171,16 +4266,14 @@ Library.Section = function(Self, Params)
                 Glide(Section, "Size", { Size = UDim2.fromOffset(Clamped.X, Clamped.Y) })
             end
             return
-        elseif Section.State ~= "Docked" then
+        elseif Section.State ~= "Docked" or not Section.Column then
             return
         end
-
-        local Instant = os.clock() - Section.Born < 1 or not Section.Column.Holder.Visible
-
-        local FollowMotion = Section.NestedMotionActive == true
-        Glide(Section, "Size", { Size = UDim2.new(1, -4, 0, Section.Height) }, Instant or FollowMotion)
-        Section.Column:Layout(Instant or FollowMotion)
+        local target = UDim2.new(1, -4, 0, Section.Height)
+        if Frame.Size ~= target then Glide(Section, "Size", {Size = target}, true) end
+        if changed then Section.Column:Layout(true) end
     end
+    Section.RefreshHeight = Measure
 
     function Section:SetText(Text)
         Title.Text = tostring(Text)
@@ -4270,7 +4363,7 @@ Library.Section = function(Self, Params)
         Library.Landing[Section] = true
 
         SetState("Landing")
-        Body.CanvasPosition = Vector2.zero
+        if FloatingScroll then FloatingScroll.CanvasPosition = Vector2.zero end
         Target:Layout()
 
         local Goal = Scroll.AbsolutePosition - Scroll.CanvasPosition - Origin + Vector2.new(2, Section.Y)
@@ -4357,11 +4450,7 @@ Library.Section = function(Self, Params)
         end
     end)
 
-    Connect(Body:GetPropertyChangedSignal("CanvasPosition"), function()
-        Library:CloseAll()
-    end)
-
-    Connect(List:GetPropertyChangedSignal("AbsoluteContentSize"), Measure)
+    WatchStack(Body, List, Measure)
 
     table.insert(Home.Items, Section)
     Home:Layout(true)
@@ -4393,8 +4482,7 @@ Library.Toggle = function(Self, Params)
     local Root = New("Frame", {
         Parent = Self.Container,
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
+        Size = UDim2.new(1, 0, 0, 16),
         LayoutOrder = NextOrder(),
     })
     New("UIListLayout", { Parent = Root, Padding = UDim.new(0, 0), SortOrder = Enum.SortOrder.LayoutOrder })
@@ -4548,8 +4636,7 @@ Library.Toggle = function(Self, Params)
     end
 
     function Toggle:Settings()
-
-
+        if Toggle.SettingsItem then return Toggle.SettingsItem end
         local Clip = New("Frame", {
             Parent = Root,
             BackgroundTransparency = 1,
@@ -4558,23 +4645,23 @@ Library.Toggle = function(Self, Params)
             Visible = Toggle.Value,
             LayoutOrder = 2,
         })
-        local SETTINGS_TOP_GAP = 6
         local Content = New("Frame", {
             Parent = Clip,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(0, SETTINGS_TOP_GAP),
+            Position = UDim2.fromOffset(0, 6),
             Size = UDim2.new(1, 0, 0, 0),
-            AutomaticSize = Enum.AutomaticSize.Y,
-            Visible = Toggle.Value,
+            Visible = true,
         })
-        New("UIPadding", { Parent = Content, PaddingLeft = UDim.new(0, 17) })
+        New("UIPadding", {Parent = Content, PaddingLeft = UDim.new(0, 17)})
         local Layout = New("UIListLayout", {
             Parent = Content,
             Padding = UDim.new(0, 8),
             SortOrder = Enum.SortOrder.LayoutOrder,
         })
-        local Reveal = Fader(Content, false, "Window")
-
+        local Progress = Instance.new("NumberValue")
+        Progress.Name = "RevealProgress"
+        Progress.Value = Toggle.Value and 1 or 0
+        Progress.Parent = Clip
         local Settings = {
             IsOpen = Toggle.Value,
             Container = Content,
@@ -4584,83 +4671,73 @@ Library.Toggle = function(Self, Params)
             Motion = 0,
         }
         Settings.Section = Settings
-
-        local function Height()
-
-
-            return math.max(0, math.ceil(Layout.AbsoluteContentSize.Y) + 3 + SETTINGS_TOP_GAP)
+        local total = 0
+        local function ApplyHeight()
+            if not Clip.Parent then return end
+            local shown = Clip.Visible and math.ceil(total * math.clamp(Progress.Value, 0, 1)) or 0
+            local expanded = Row.Size.Y.Offset + shown
+            if Clip.Size.Y.Offset ~= shown then Clip.Size = UDim2.new(1, 0, 0, shown) end
+            if Root.Size.Y.Offset ~= expanded then Root.Size = UDim2.new(1, 0, 0, expanded) end
         end
-
-        local function MarkSectionMoving()
-            local ParentSection = Toggle.Section
-            if ParentSection and ParentSection.Frame then
-                ParentSection.NestedMotionActive = true
-                local This = Settings.Motion
-                task.delay(0.56, function()
-                    if Settings.Motion == This then
-                        ParentSection.NestedMotionActive = false
-                    end
-                end)
-            end
+        local function UpdateHeight()
+            if not Clip.Parent then return end
+            local compact = Clip:GetAttribute("DTCompactNested") == true
+            local top = compact and 9 or 6
+            local rows = StackHeight(Content, Layout)
+            if Content.Position.Y.Offset ~= top then Content.Position = UDim2.fromOffset(0, top) end
+            if Content.Size.Y.Offset ~= rows then Content.Size = UDim2.new(1, 0, 0, rows) end
+            total = rows > 0 and rows + top + (compact and 0 or 11) or 0
+            ApplyHeight()
         end
-
-        function Settings:SetOpen(Bool)
-            Bool = Bool and true or false
-            if Bool == Settings.IsOpen then return end
-            Settings.IsOpen = Bool
-            Settings.Motion += 1
-            local Generation = Settings.Motion
-            MarkSectionMoving()
-
-            if Bool then
-                Clip.Visible = true
-                Content.Visible = true
-                Reveal:Set(true)
-                task.defer(function()
-                    if Settings.Motion ~= Generation or not Settings.IsOpen then return end
-                    local Target = Height()
-                    if Target <= 3 then
-
-                        task.wait()
-                        if Settings.Motion ~= Generation then return end
-                        Target = Height()
-                    end
-                    Smooth(Clip, "SettingsHeight", {
-                        Size = UDim2.new(1, 0, 0, Target)
-                    }, 0.38)
-                end)
-            else
-
-                Library:CloseAll()
-                Reveal:Set(false)
-                local Motion = Smooth(Clip, "SettingsHeight", {
-                    Size = UDim2.new(1, 0, 0, 0)
-                }, 0.34)
-                Motion.Completed:Connect(function(Status)
-                    if Status == Enum.PlaybackState.Completed
-                        and Settings.Motion == Generation and not Settings.IsOpen then
-                        Clip.Visible = false
-                    end
-                end)
+        WatchStack(Content, Layout, UpdateHeight)
+        Connect(Clip:GetAttributeChangedSignal("DTCompactNested"), UpdateHeight)
+        Connect(Progress:GetPropertyChangedSignal("Value"), ApplyHeight)
+        Connect(Row:GetPropertyChangedSignal("Size"), ApplyHeight)
+        local function SetOpen(value, instant)
+            value = value and true or false
+            if Settings.IsOpen == value and not instant then
+                UpdateHeight()
+                return
             end
-        end
-
-        Connect(Layout:GetPropertyChangedSignal("AbsoluteContentSize"), function()
-            if Settings.IsOpen and Settings.Motion > 0 then
-
-                Smooth(Clip, "SettingsHeight", {
-                    Size = UDim2.new(1, 0, 0, Height())
-                }, 0.28)
+            Settings.Motion = Settings.Motion + 1
+            local generation = Settings.Motion
+            Settings.IsOpen = value
+            if Settings.RevealTween then
+                Settings.RevealTween:Cancel()
+                Settings.RevealTween = nil
             end
-        end)
-
-        if Toggle.Value then
-            task.defer(function()
-                if Settings.IsOpen then
-                    Clip.Size = UDim2.new(1, 0, 0, Height())
-                end
+            if not value and not instant then Library:CloseAll() end
+            local target = value and 1 or 0
+            if instant or Progress.Value == target then
+                Clip.Visible = value
+                Progress.Value = target
+                UpdateHeight()
+                return
+            end
+            Clip.Visible = true
+            UpdateHeight()
+            local tween = Smooth(Progress, "SettingsReveal", { Value = target },
+                math.clamp(0.10 + total * 0.00034, 0.12, 0.30), Enum.EasingStyle.Sine)
+            Settings.RevealTween = tween
+            tween.Completed:Connect(function(status)
+                if Settings.Motion ~= generation or status ~= Enum.PlaybackState.Completed then return end
+                Settings.RevealTween = nil
+                Clip.Visible = value
+                Progress.Value = target
+                UpdateHeight()
             end)
         end
+        function Settings:SetOpen(value)
+            SetOpen(value, Library.ConfigRestoring == true)
+        end
+        function Settings:Snap()
+            SetOpen(Toggle.Value, true)
+            task.defer(UpdateHeight)
+        end
+        Library.ConfigSettings = Library.ConfigSettings or {}
+        table.insert(Library.ConfigSettings, Settings)
+        UpdateHeight()
+        task.defer(UpdateHeight)
 
         Toggle.SettingsItem = Settings
         return setmetatable(Settings, Library)
@@ -4820,8 +4897,7 @@ Library.Slider = function(Self, Params)
     local Root = New("Frame", {
         Parent = Self.Container,
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
+        Size = UDim2.new(1, 0, 0, 26),
         LayoutOrder = NextOrder(),
     })
     New("UIListLayout", { Parent = Root, Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder })
@@ -4929,27 +5005,54 @@ Library.Slider = function(Self, Params)
     end
 
     function Slider:GetSize(Input)
-        local Percent = math.clamp((Input.Position.X - Bar.AbsolutePosition.X) / Bar.AbsoluteSize.X, 0, 1)
+        local width = Bar.AbsoluteSize.X
+        if width <= 0 then return Slider.Value or Slider.Min end
+        local Percent = math.clamp((Input.Position.X - Bar.AbsolutePosition.X) / width, 0, 1)
         return Slider.Min + (Slider.Max - Slider.Min) * Percent
     end
 
+    local finger, startPoint, vertical
     Connect(Bar.InputBegan, function(Input)
-        if IsClick(Input) then
+        if Input.UserInputType == Enum.UserInputType.Touch then
+            if not finger then finger, startPoint, vertical = Input, Input.Position, false end
+        elseif Input.UserInputType == Enum.UserInputType.MouseButton1 then
             Slider.Sliding = true
             Slider:Set(Slider:GetSize(Input))
         end
     end)
 
     Connect(UserInputService.InputChanged, function(Input)
-        if Slider.Sliding and IsMove(Input) then
+        if Input == finger then
+            if vertical then return end
+            if not Slider.Sliding then
+                local dx = math.abs(Input.Position.X - startPoint.X)
+                local dy = math.abs(Input.Position.Y - startPoint.Y)
+                if math.max(dx, dy) < 6 then return end
+                if dy >= dx then vertical = true return end
+                Slider.Sliding = true
+            end
+            Slider:Set(Slider:GetSize(Input))
+        elseif Slider.Sliding and not finger and Input.UserInputType == Enum.UserInputType.MouseMovement then
             Slider:Set(Slider:GetSize(Input))
         end
     end)
 
     Connect(UserInputService.InputEnded, function(Input)
-        if IsClick(Input) then
+        if Input == finger then
+            local dx = math.abs(Input.Position.X - startPoint.X)
+            local dy = math.abs(Input.Position.Y - startPoint.Y)
+            if not vertical and (Slider.Sliding or dy < 6 or dx > dy) then
+                Slider:Set(Slider:GetSize(Input))
+            end
+            finger, startPoint, vertical = nil, nil, nil
+            Slider.Sliding = false
+        elseif Input.UserInputType == Enum.UserInputType.MouseButton1 and not finger then
             Slider.Sliding = false
         end
+    end)
+    Connect(UserInputService.WindowFocusReleased, function()
+        finger, startPoint, vertical = nil, nil, nil
+        Slider.Sliding = false
     end)
 
     Slider:Set(Slider.Default)
@@ -4991,8 +5094,7 @@ Library.Dropdown = function(Self, Params)
     local Root = New("Frame", {
         Parent = Self.Container,
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
+        Size = UDim2.new(1, 0, 0, 32),
         LayoutOrder = NextOrder(),
     })
     New("UIListLayout", { Parent = Root, Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder })
