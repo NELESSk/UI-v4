@@ -3795,7 +3795,7 @@ Library.Page = function(Self, Params)
             Size = UDim2.new(0,0,1,0),
             CanvasSize = UDim2.new(0, 0, 0, 0),
             ScrollingDirection = Enum.ScrollingDirection.Y,
-            ScrollingEnabled = true,
+            ScrollingEnabled = false,
             ScrollBarThickness = 0,
             Active = true,
         })
@@ -3816,20 +3816,19 @@ Library.Page = function(Self, Params)
         Connect(UserInputService.InputChanged, function(Input)
             if Input.UserInputType ~= Enum.UserInputType.MouseWheel then return end
             if not Window.IsOpen or Window.Current ~= Page or not Holder.Visible or Drag then return end
-            if not Scroll.Parent or not Scroll.ScrollingEnabled then return end
-            if UserInputService:GetFocusedTextBox() then return end
-            local cursor = UserInputService:GetMouseLocation()
-            local origin, size = Scroll.AbsolutePosition, Scroll.AbsoluteSize
-            if cursor.X < origin.X or cursor.X >= origin.X + size.X
-                or cursor.Y < origin.Y or cursor.Y >= origin.Y + size.Y then return end
-            local amount = Input.Position.Z
-            if amount == 0 then return end
-            local maximum = math.max(0, Scroll.AbsoluteCanvasSize.Y - Scroll.AbsoluteWindowSize.Y)
-            if maximum < 1 then return end
-            local nextY = math.clamp(Scroll.CanvasPosition.Y - amount * 60, 0, maximum)
-            local rounded = math.round(nextY)
-            if rounded ~= Scroll.CanvasPosition.Y then
-                Scroll.CanvasPosition = Vector2.new(Scroll.CanvasPosition.X, rounded)
+            if UserInputService:GetFocusedTextBox() or not Scroll.Parent then return end
+            local mouse = UserInputService:GetMouseLocation()
+            local origin = Scroll.AbsolutePosition
+            local size = Scroll.AbsoluteSize
+            if mouse.X < origin.X or mouse.X >= origin.X + size.X then return end
+            if mouse.Y < origin.Y or mouse.Y >= origin.Y + size.Y then return end
+            local limit = math.max(0, Scroll.CanvasSize.Y.Offset - size.Y)
+            if limit <= 0 then return end
+            local step = Input.Position.Z
+            if step == 0 then return end
+            local nextY = math.clamp(Scroll.CanvasPosition.Y - step * 52, 0, limit)
+            if math.abs(nextY - Scroll.CanvasPosition.Y) >= 1 then
+                Scroll.CanvasPosition = Vector2.new(0, math.round(nextY))
             end
         end)
 
@@ -3848,7 +3847,7 @@ Library.Page = function(Self, Params)
 
                 if not Item.Hidden then
                     if Item.State ~= "Landing" then
-                        Glide(Item, "Position", { Position = UDim2.fromOffset(2, Y) }, Instant or Item == Snap)
+                        Glide(Item, "Position", { Position = UDim2.fromOffset(2, Y) }, true)
                     end
 
                     Y += math.round(Item.Height) + 8
@@ -4107,8 +4106,8 @@ Library.Section = function(Self, Params)
         local Instant = os.clock() - Section.Born < 1 or not Section.Column.Holder.Visible
 
         local FollowMotion = Section.NestedMotionActive == true
-        Glide(Section, "Size", { Size = UDim2.new(1, -4, 0, Section.Height) }, Instant or FollowMotion)
-        Section.Column:Layout(Instant or FollowMotion)
+        Glide(Section, "Size", { Size = UDim2.new(1, -4, 0, Section.Height) }, true)
+        Section.Column:Layout(true)
     end
 
     function Section:SetText(Text)
@@ -4477,8 +4476,6 @@ Library.Toggle = function(Self, Params)
     end
 
     function Toggle:Settings()
-
-
         local Clip = New("Frame", {
             Parent = Root,
             BackgroundTransparency = 1,
@@ -4487,14 +4484,13 @@ Library.Toggle = function(Self, Params)
             Visible = Toggle.Value,
             LayoutOrder = 2,
         })
-        local SETTINGS_TOP_GAP = 6
         local Content = New("Frame", {
             Parent = Clip,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(0, SETTINGS_TOP_GAP),
+            Position = UDim2.fromOffset(0, 4),
             Size = UDim2.new(1, 0, 0, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
-            Visible = Toggle.Value,
+            Visible = true,
         })
         New("UIPadding", { Parent = Content, PaddingLeft = UDim.new(0, 17) })
         local Layout = New("UIListLayout", {
@@ -4502,96 +4498,43 @@ Library.Toggle = function(Self, Params)
             Padding = UDim.new(0, 8),
             SortOrder = Enum.SortOrder.LayoutOrder,
         })
-        local Reveal = Fader(Content, false, "Window")
-
         local Settings = {
             IsOpen = Toggle.Value,
             Container = Content,
             Window = Toggle.Window,
             Page = Toggle.Page,
             Items = { Content = Wrap(Content), Clip = Wrap(Clip) },
-            Motion = 0,
         }
         Settings.Section = Settings
-
-        local function Height()
-
-
-            return math.max(0, math.ceil(Layout.AbsoluteContentSize.Y) + 3 + SETTINGS_TOP_GAP)
-        end
-
-        local function MarkSectionMoving()
-            local ParentSection = Toggle.Section
-            if ParentSection and ParentSection.Frame then
-                ParentSection.NestedMotionActive = true
-                local This = Settings.Motion
-                task.delay(0.56, function()
-                    if Settings.Motion == This then
-                        ParentSection.NestedMotionActive = false
-                    end
-                end)
+        local function Resize()
+            if not Clip.Parent then return end
+            local contentHeight = math.ceil(math.max(Layout.AbsoluteContentSize.Y, 0))
+            local target = Settings.IsOpen and (contentHeight + 8) or 0
+            if Clip.Size.Y.Offset ~= target then
+                Clip.Size = UDim2.new(1, 0, 0, target)
             end
         end
-
         function Settings:SetOpen(Bool)
-            Bool = Bool and true or false
-            if Bool == Settings.IsOpen then return end
+            Bool = Bool == true
+            if not Bool then Library:CloseAll() end
             Settings.IsOpen = Bool
-            Settings.Motion += 1
-            local Generation = Settings.Motion
-            MarkSectionMoving()
-
-            if Bool then
-                Clip.Visible = true
-                Content.Visible = true
-                Reveal:Set(true)
-                task.defer(function()
-                    if Settings.Motion ~= Generation or not Settings.IsOpen then return end
-                    local Target = Height()
-                    if Target <= 3 then
-
-                        task.wait()
-                        if Settings.Motion ~= Generation then return end
-                        Target = Height()
-                    end
-                    Smooth(Clip, "SettingsHeight", {
-                        Size = UDim2.new(1, 0, 0, Target)
-                    }, 0.38)
-                end)
-            else
-
-                Library:CloseAll()
-                Reveal:Set(false)
-                local Motion = Smooth(Clip, "SettingsHeight", {
-                    Size = UDim2.new(1, 0, 0, 0)
-                }, 0.34)
-                Motion.Completed:Connect(function(Status)
-                    if Status == Enum.PlaybackState.Completed
-                        and Settings.Motion == Generation and not Settings.IsOpen then
-                        Clip.Visible = false
-                    end
-                end)
-            end
+            Clip.Visible = Bool
+            Resize()
+            task.defer(Resize)
         end
-
+        function Settings:Snap()
+            Settings.IsOpen = Toggle.Value == true
+            Clip.Visible = Settings.IsOpen
+            Resize()
+            task.defer(Resize)
+        end
         Connect(Layout:GetPropertyChangedSignal("AbsoluteContentSize"), function()
-            if Settings.IsOpen and Settings.Motion > 0 then
-
-                Smooth(Clip, "SettingsHeight", {
-                    Size = UDim2.new(1, 0, 0, Height())
-                }, 0.28)
-            end
+            task.defer(Resize)
         end)
-
-        if Toggle.Value then
-            task.defer(function()
-                if Settings.IsOpen then
-                    Clip.Size = UDim2.new(1, 0, 0, Height())
-                end
-            end)
-        end
-
+        Library.ConfigSettings = Library.ConfigSettings or {}
+        table.insert(Library.ConfigSettings, Settings)
         Toggle.SettingsItem = Settings
+        task.defer(Resize)
         return setmetatable(Settings, Library)
     end
 
@@ -4939,7 +4882,7 @@ Library.Dropdown = function(Self, Params)
     local Box = New("TextButton", {
         Parent = Root,
         Size = UDim2.new(1, 0, 0, 16),
-        BackgroundTransparency = 1,
+        BackgroundTransparency = 0.12,
         LayoutOrder = 2,
     })
     Themed(function() Box.BackgroundColor3 = Theme.Hover end)
@@ -4967,6 +4910,8 @@ Library.Dropdown = function(Self, Params)
         Visible = false,
         BackgroundTransparency = 0,
         Size = UDim2.fromOffset(100, 26),
+        Active = true,
+        ZIndex = 100,
     })
     Themed(function() Popup.BackgroundColor3 = Theme.Window end)
     Outline(Popup)
@@ -4981,6 +4926,7 @@ Library.Dropdown = function(Self, Params)
         ScrollingDirection = Enum.ScrollingDirection.Y,
         ScrollBarThickness = 0,
         Active = true,
+        ZIndex = 101,
     })
     FixedScrollbar(Scroll, Popup, 7, 4, 4)
     New("UIPadding", { Parent = Scroll, PaddingTop = UDim.new(0, 5), PaddingBottom = UDim.new(0, 5) })
