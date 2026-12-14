@@ -688,21 +688,10 @@ local function Outline(Parent, ColorKey, Thick)
         Parent = Parent,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
         LineJoinMode = Enum.LineJoinMode.Miter,
-        BorderStrokePosition = StrokeInner,
-        ZIndex = 2,
+        Thickness = 1,
+        Transparency = Thick and 0.06 or 0.15,
     })
     Themed(function() Inner.Color = Theme[ColorKey or "Outline"] end)
-
-    New("UIStroke", {
-        Parent = Parent,
-        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-        LineJoinMode = Enum.LineJoinMode.Miter,
-        Color = Color3.new(0, 0, 0),
-        Thickness = Thick and 2 or 1,
-        BorderOffset = UDim.new(0, 1),
-        BorderStrokePosition = StrokeInner,
-    })
-
     return Inner
 end
 
@@ -792,7 +781,9 @@ local function Draggable(Handle, Target, OnGrab)
         end
         Last = Input.Position
         local Delta = Last - Initial
-        local Goal = Pixel.offset(Origin.X.Offset + Delta.X, Origin.Y.Offset + Delta.Y)
+        local GoalX = math.round(Origin.X.Offset + Delta.X)
+        local GoalY = math.round(Origin.Y.Offset + Delta.Y)
+        local Goal = UDim2.fromOffset(GoalX, GoalY)
         if Target.Position ~= Goal then Target.Position = Goal end
     end)
     Connect(UserInputService.InputEnded, function(Input)
@@ -1090,7 +1081,7 @@ end
 EnsureConfigDirectory()
 
 
-Library.Font = Font.fromEnum(Enum.Font.Code)
+Library.Font = Font.fromEnum(Enum.Font.Gotham)
 
 local function MeasureText(Message, Size, Bounds)
     local ok, result = pcall(function()
@@ -1250,7 +1241,7 @@ Library.Notification = function(Self, Params)
         TextYAlignment = Enum.TextYAlignment.Center,
         TextTruncate = Enum.TextTruncate.AtEnd,
         TextTransparency = 1,
-        TextStrokeTransparency = 0.55,
+        TextStrokeTransparency = 1,
         TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
         RichText = false,
         TextWrapped = false,
@@ -1352,7 +1343,7 @@ local TooltipText = New("TextLabel", {
     TextSize = 12,
     TextColor3 = Color3.fromRGB(222, 222, 225),
     TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
-    TextStrokeTransparency = 0.68,
+    TextStrokeTransparency = 1,
     TextTransparency = 1,
     TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Center,
@@ -2390,7 +2381,7 @@ Library.Watermark = function(Self, Params)
         TextSize = TEXT_SIZE,
         TextColor3 = WHITE,
         TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
-        TextStrokeTransparency = 0.42,
+        TextStrokeTransparency = 1,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Center,
         TextTruncate = Enum.TextTruncate.AtEnd,
@@ -3546,40 +3537,14 @@ Library.Window = function(Self, Params)
     Outline(Main, "Border")
 
 
-    local SparkWidth = 84
-    local TopTrack = New("Frame", {
-        Parent = Shell,
-        Position = UDim2.fromOffset(0, 0),
-        Size = UDim2.new(1, 0, 0, 2),
-        BackgroundTransparency = 1,
-        ClipsDescendants = true,
-        ZIndex = 15,
-    })
-    local TopSpark = New("Frame", {
-        Parent = TopTrack,
-        Position = UDim2.fromOffset(0, 0),
-        Size = UDim2.fromOffset(SparkWidth, 2),
-        BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+    local HeaderDivider = New("Frame", {
+        Parent = Main,
+        Position = UDim2.fromOffset(10, 29),
+        Size = UDim2.new(1, -20, 0, 1),
+        BackgroundTransparency = 0.3,
         BorderSizePixel = 0,
-        ZIndex = 16,
     })
-    New("UIGradient", {
-        Parent = TopSpark,
-        Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 1),
-            NumberSequenceKeypoint.new(0.16, 0.92),
-            NumberSequenceKeypoint.new(0.34, 0.43),
-            NumberSequenceKeypoint.new(0.50, 0.05),
-            NumberSequenceKeypoint.new(0.66, 0.43),
-            NumberSequenceKeypoint.new(0.84, 0.92),
-            NumberSequenceKeypoint.new(1, 1),
-        }),
-    })
-    local SparkMotion = TweenService:Create(TopSpark,
-        TweenInfo.new(1.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
-        { Position = UDim2.new(1, -SparkWidth, 0, 0) })
-    SparkMotion:Play()
-    Library.WindowAccentMotion = SparkMotion
+    Themed(function() HeaderDivider.BackgroundColor3 = Theme.Outline end)
 
     local Title = New("TextLabel", {
         Parent = Main,
@@ -3626,7 +3591,6 @@ Library.Window = function(Self, Params)
         BorderStrokePosition = StrokeInner,
     })
     Themed(function() TabStroke.Color = Theme.Outline end)
-    Shade(TabBar, 90)
 
     local PagesHolder = New("Frame", {
         Parent = Content,
@@ -3647,16 +3611,6 @@ Library.Window = function(Self, Params)
 
     Window.Fader = Fader(Main, false, "Window")
     local FadeGeneration = 0
-
-    local function AnimateEdge(Show, Instant)
-        if Instant then
-            TopSpark.BackgroundTransparency = Show and 0 or 1
-        else
-            Smooth(TopSpark, "EdgeFade", {
-                BackgroundTransparency = Show and 0 or 1,
-            }, 0.20, Enum.EasingStyle.Sine)
-        end
-    end
 
     function Window:SetOpen(Bool)
         Bool = Bool and true or false
@@ -3679,7 +3633,6 @@ Library.Window = function(Self, Params)
 
 
         Window.Fader:Set(Bool)
-        AnimateEdge(Bool, false)
 
         if not Bool then
             local ActiveFade = Window.Fader.Tween
@@ -3709,9 +3662,7 @@ Library.Window = function(Self, Params)
 
 
         Window.Fader.Open = false
-        AnimateEdge(false, true)
         Window.Fader:Set(true)
-        AnimateEdge(true, false)
         Library:UpdateEffects()
     end
 
@@ -3847,7 +3798,7 @@ Library.Page = function(Self, Params)
 
                 if not Item.Hidden then
                     if Item.State ~= "Landing" then
-                        Glide(Item, "Position", { Position = UDim2.fromOffset(2, Y) }, true)
+                        Glide(Item, "Position", { Position = UDim2.fromOffset(2, Y) }, Instant or Item == Snap)
                     end
 
                     Y += math.round(Item.Height) + 8
@@ -4337,26 +4288,28 @@ Library.Toggle = function(Self, Params)
     local Box = New("Frame", {
         Parent = Row,
         Name = "ToggleCircle",
-        AnchorPoint = Vector2.new(0, 0.5),
-        Position = UDim2.new(0, 0, 0.5, 0),
-        Size = UDim2.fromOffset(12, 12),
+        AnchorPoint = Vector2.zero,
+        Position = UDim2.fromOffset(0, 1),
+        Size = UDim2.fromOffset(14, 14),
         BackgroundTransparency = 0,
-        BackgroundColor3 = Theme.Background,
+        BackgroundColor3 = Color3.fromRGB(158, 158, 158),
+        BorderSizePixel = 0,
     })
-    Corner(Box, 100)
-    local CircleOutline = New("UIStroke", {
+    Corner(Box, 7)
+    local Center = New("Frame", {
         Parent = Box,
-        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-        LineJoinMode = Enum.LineJoinMode.Round,
-        Thickness = 0.65,
-        Color = Color3.fromRGB(170, 170, 170),
+        Position = UDim2.fromOffset(2, 2),
+        Size = UDim2.fromOffset(10, 10),
+        BackgroundColor3 = Theme.Background,
+        BackgroundTransparency = 0,
+        BorderSizePixel = 0,
     })
-
+    Corner(Center, 5)
 
     local Label = New("TextLabel", {
         Parent = Row,
-        Position = UDim2.fromOffset(16, 0),
-        Size = UDim2.new(1, -16, 1, 0),
+        Position = UDim2.fromOffset(19, 0),
+        Size = UDim2.new(1, -19, 1, 0),
         TextXAlignment = Enum.TextXAlignment.Left,
         Text = Toggle.Name,
     })
@@ -4392,25 +4345,25 @@ Library.Toggle = function(Self, Params)
 
     local function Colors()
         local Accent = Theme["Element Accent"]
-        local OutlineColor = Toggle.Value and Accent
-            or (Hovered and Color3.fromRGB(215, 215, 215) or Color3.fromRGB(158, 158, 158))
-        local FillColor = Toggle.Value and Accent or Theme.Background
+        local BorderColor = Toggle.Value and Accent
+            or (Hovered and Color3.fromRGB(220, 220, 220) or Color3.fromRGB(154, 154, 154))
         local TextColor = Toggle.Value and Theme.Text or Theme["Dim Text"]
-        return OutlineColor, FillColor, TextColor
+        return BorderColor, TextColor
     end
 
     Themed(function()
-        local OutlineColor, FillColor, TextColor = Colors()
-        CircleOutline.Color = OutlineColor
-        Box.BackgroundColor3 = FillColor
+        local BorderColor, TextColor = Colors()
+        Box.BackgroundColor3 = BorderColor
+        Center.BackgroundColor3 = Theme.Background
+        Center.BackgroundTransparency = Toggle.Value and 1 or 0
         Label.TextColor3 = TextColor
     end)
 
     local function Animate()
-        local OutlineColor, FillColor, TextColor = Colors()
-        Smooth(CircleOutline, "ToggleRing", { Color = OutlineColor }, 0.12, Enum.EasingStyle.Sine)
-        Smooth(Box, "ToggleFill", { BackgroundColor3 = FillColor }, 0.12, Enum.EasingStyle.Sine)
-        Smooth(Label, "ToggleText", { TextColor3 = TextColor }, 0.10, Enum.EasingStyle.Sine)
+        local BorderColor, TextColor = Colors()
+        Smooth(Box, "ToggleFill", { BackgroundColor3 = BorderColor }, 0.16, Enum.EasingStyle.Sine)
+        Smooth(Center, "ToggleCenter", { BackgroundTransparency = Toggle.Value and 1 or 0 }, 0.16, Enum.EasingStyle.Sine)
+        Smooth(Label, "ToggleText", { TextColor3 = TextColor }, 0.14, Enum.EasingStyle.Sine)
     end
 
     Connect(Row.MouseEnter, function() Hovered = true Animate() end)
@@ -4423,9 +4376,9 @@ Library.Toggle = function(Self, Params)
             Animate()
         else
 
-            local OutlineColor, FillColor, TextColor = Colors()
-            CircleOutline.Color = OutlineColor
-            Box.BackgroundColor3 = FillColor
+            local BorderColor, TextColor = Colors()
+            Box.BackgroundColor3 = BorderColor
+            Center.BackgroundTransparency = Toggle.Value and 1 or 0
             Label.TextColor3 = TextColor
             Toggle.Initialized = true
         end
@@ -4484,9 +4437,10 @@ Library.Toggle = function(Self, Params)
             Visible = Toggle.Value,
             LayoutOrder = 2,
         })
-        local Content = New("Frame", {
+        local Content = New("CanvasGroup", {
             Parent = Clip,
             BackgroundTransparency = 1,
+            GroupTransparency = Toggle.Value and 0 or 1,
             Position = UDim2.fromOffset(0, 4),
             Size = UDim2.new(1, 0, 0, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
@@ -4504,37 +4458,96 @@ Library.Toggle = function(Self, Params)
             Window = Toggle.Window,
             Page = Toggle.Page,
             Items = { Content = Wrap(Content), Clip = Wrap(Clip) },
+            HeightTween = nil,
+            FadeTween = nil,
+            HeightTarget = nil,
+            Motion = 0,
         }
         Settings.Section = Settings
-        local function Resize()
+        local function Height()
+            local amount = math.max(0, math.ceil(Layout.AbsoluteContentSize.Y))
+            return amount > 0 and amount + 8 or 0
+        end
+        local function Resize(Instant)
             if not Clip.Parent then return end
-            local contentHeight = math.ceil(math.max(Layout.AbsoluteContentSize.Y, 0))
-            local target = Settings.IsOpen and (contentHeight + 8) or 0
-            if Clip.Size.Y.Offset ~= target then
+            local target = Settings.IsOpen and Height() or 0
+            if Settings.IsOpen then Clip.Visible = true end
+            if Instant or Library.ConfigRestoring then
+                if Settings.HeightTween then Settings.HeightTween:Cancel(); Settings.HeightTween = nil end
+                if Settings.FadeTween then Settings.FadeTween:Cancel(); Settings.FadeTween = nil end
+                Settings.HeightTarget = target
                 Clip.Size = UDim2.new(1, 0, 0, target)
+                Content.GroupTransparency = Settings.IsOpen and 0 or 1
+                Clip.Visible = Settings.IsOpen
+                return
+            end
+            if Settings.HeightTarget ~= target or not Settings.HeightTween then
+                if Settings.HeightTween then Settings.HeightTween:Cancel(); Settings.HeightTween = nil end
+                Settings.HeightTarget = target
+                if math.abs(Clip.Size.Y.Offset - target) >= 1 then
+                    local motion = Settings.Motion
+                    local tween = TweenService:Create(Clip,
+                        TweenInfo.new(Settings.IsOpen and 0.34 or 0.26,
+                            Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+                        { Size = UDim2.new(1, 0, 0, target) })
+                    Settings.HeightTween = tween
+                    tween.Completed:Connect(function(state)
+                        if Settings.HeightTween ~= tween then return end
+                        Settings.HeightTween = nil
+                        if state == Enum.PlaybackState.Completed and Settings.Motion == motion
+                            and not Settings.IsOpen then
+                            Clip.Visible = false
+                        end
+                    end)
+                    tween:Play()
+                else
+                    Clip.Size = UDim2.new(1, 0, 0, target)
+                    if not Settings.IsOpen then Clip.Visible = false end
+                end
             end
         end
         function Settings:SetOpen(Bool)
             Bool = Bool == true
+            if Bool == Settings.IsOpen then
+                task.defer(function() if Clip.Parent then Resize(false) end end)
+                return
+            end
             if not Bool then Library:CloseAll() end
             Settings.IsOpen = Bool
-            Clip.Visible = Bool
-            Resize()
-            task.defer(Resize)
+            Settings.Motion += 1
+            Clip.Visible = true
+            if Settings.FadeTween then Settings.FadeTween:Cancel(); Settings.FadeTween = nil end
+            local fade = TweenService:Create(Content,
+                TweenInfo.new(Bool and 0.28 or 0.16, Enum.EasingStyle.Sine,
+                    Enum.EasingDirection.Out),
+                { GroupTransparency = Bool and 0 or 1 })
+            Settings.FadeTween = fade
+            fade.Completed:Connect(function()
+                if Settings.FadeTween == fade then Settings.FadeTween = nil end
+            end)
+            fade:Play()
+            Resize(false)
+            task.defer(function()
+                if Clip.Parent then Resize(false) end
+            end)
         end
         function Settings:Snap()
             Settings.IsOpen = Toggle.Value == true
-            Clip.Visible = Settings.IsOpen
-            Resize()
-            task.defer(Resize)
+            Settings.Motion += 1
+            Resize(true)
+            task.defer(function()
+                if Clip.Parent then Resize(true) end
+            end)
         end
         Connect(Layout:GetPropertyChangedSignal("AbsoluteContentSize"), function()
-            task.defer(Resize)
+            task.defer(function()
+                if Clip.Parent then Resize(Library.ConfigRestoring == true) end
+            end)
         end)
         Library.ConfigSettings = Library.ConfigSettings or {}
         table.insert(Library.ConfigSettings, Settings)
         Toggle.SettingsItem = Settings
-        task.defer(Resize)
+        task.defer(function() if Clip.Parent then Resize(true) end end)
         return setmetatable(Settings, Library)
     end
 
@@ -4704,7 +4717,7 @@ Library.Slider = function(Self, Params)
         TextXAlignment = Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Center,
         TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
-        TextStrokeTransparency = 0.52,
+        TextStrokeTransparency = 1,
         Text = Slider.Name,
         LayoutOrder = 1,
     })
@@ -4720,7 +4733,7 @@ Library.Slider = function(Self, Params)
         BackgroundTransparency = 1,
         TextColor3 = Theme.Text,
         TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
-        TextStrokeTransparency = 0.24,
+        TextStrokeTransparency = 1,
         ZIndex = 2,
     })
     Themed(function() ValueLabel.TextColor3 = Theme.Text end)
