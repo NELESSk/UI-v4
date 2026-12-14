@@ -1184,8 +1184,8 @@ local LogStyle = {
     Height = 26,
     TextSize = 12,
     PaddingX = 7,
-    Enter = 0.14,
-    Exit = 0.92,
+    Enter = 0.32,
+    Exit = 0.64,
     MaxVisible = 5,
 }
 local OpenLogs = {}
@@ -1292,7 +1292,7 @@ Library.Notification = function(Self, Params)
         if Index then table.remove(OpenLogs, Index) end
         if not Slot.Parent then return end
 
-        local ExitInfo = TweenInfo.new(LogStyle.Exit, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+        local ExitInfo = TweenInfo.new(LogStyle.Exit, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
         local Leaving = TweenService:Create(Panel, ExitInfo, {
             Position = UDim2.new(1, Width + 22, 0, 0),
             BackgroundTransparency = 1,
@@ -4338,17 +4338,6 @@ Library.Toggle = function(Self, Params)
         Transparency = 0,
         Color = Color3.fromRGB(158, 158, 158),
     })
-    local CenterDot = New("Frame", {
-        Parent = Box,
-        Name = "EnabledDot",
-        Position = UDim2.fromOffset(3, 3),
-        Size = UDim2.fromOffset(4, 4),
-        BorderSizePixel = 0,
-        BackgroundColor3 = Theme["Element Accent"],
-        BackgroundTransparency = 1,
-    })
-    Corner(CenterDot, 2)
-
     local Label = New("TextLabel", {
         Parent = Row,
         Position = UDim2.fromOffset(15, 0),
@@ -4397,8 +4386,8 @@ Library.Toggle = function(Self, Params)
     Themed(function()
         local BorderColor, TextColor = Colors()
         CircleOutline.Color = BorderColor
-        CenterDot.BackgroundColor3 = Theme["Element Accent"]
-        CenterDot.BackgroundTransparency = Toggle.Value and 0 or 1
+        Box.BackgroundColor3 = Theme["Element Accent"]
+        Box.BackgroundTransparency = Toggle.Value and 0 or 1
         Label.TextColor3 = TextColor
     end)
 
@@ -4406,11 +4395,11 @@ Library.Toggle = function(Self, Params)
         local BorderColor, TextColor = Colors()
         local channels = ActiveMotion[CircleOutline]
         if channels and channels.ToggleRing then channels.ToggleRing:Cancel(); channels.ToggleRing = nil end
-        channels = ActiveMotion[CenterDot]
-        if channels and channels.ToggleDot then channels.ToggleDot:Cancel(); channels.ToggleDot = nil end
+        channels = ActiveMotion[Box]
+        if channels and channels.ToggleFill then channels.ToggleFill:Cancel(); channels.ToggleFill = nil end
         CircleOutline.Color = BorderColor
-        CenterDot.BackgroundColor3 = Theme["Element Accent"]
-        CenterDot.BackgroundTransparency = Toggle.Value and 0 or 1
+        Box.BackgroundColor3 = Theme["Element Accent"]
+        Box.BackgroundTransparency = Toggle.Value and 0 or 1
         Label.TextColor3 = TextColor
     end
 
@@ -4421,7 +4410,7 @@ Library.Toggle = function(Self, Params)
         end
         local BorderColor, TextColor = Colors()
         Smooth(CircleOutline, "ToggleRing", { Color = BorderColor }, 0.18, Enum.EasingStyle.Sine)
-        Smooth(CenterDot, "ToggleDot", { BackgroundTransparency = Toggle.Value and 0 or 1 }, 0.16, Enum.EasingStyle.Sine)
+        Smooth(Box, "ToggleFill", { BackgroundTransparency = Toggle.Value and 0 or 1 }, 0.16, Enum.EasingStyle.Sine)
         Label.TextColor3 = TextColor
     end
 
