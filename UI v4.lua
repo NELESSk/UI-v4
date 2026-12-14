@@ -1,4 +1,3 @@
-```
 local UI_TITLE = "UI v4 Developer discord : @nelessk"
 
 local function ShowUIv4Error(message)
@@ -1000,9 +999,7 @@ Library.SaveConfig = function(Self, Name)
         return true, "file"
     end
 
-```
 
-```
     return true, "session"
 end
 
@@ -2004,9 +2001,7 @@ Library.CreateColorpicker = function(Self, Data)
         end
         HexInput.Text = "#" .. Colorpicker.HexValue
 
-```
 
-```
     end)
 
     Colorpicker:Set(Data.Default or Color3.new(1, 1, 1), 0)
@@ -3008,9 +3003,7 @@ Library.InventoryViewer = function(Self, Params)
         Parent = Outer,
         Position = UDim2.fromOffset(5, 6),
 
-```
 
-```
         Size = UDim2.new(1, -10, 1, -12),
         BackgroundTransparency = 0,
         BackgroundColor3 = Color3.fromRGB(25, 25, 25),
@@ -4033,9 +4026,7 @@ Library.Section = function(Self, Params)
         PaddingTop = UDim.new(0, 2),
         PaddingBottom = UDim.new(0, 2),
 
-```
 
-```
         PaddingLeft = UDim.new(0, 2),
         PaddingRight = UDim.new(0, 2),
     })
@@ -5038,9 +5029,7 @@ Library.Dropdown = function(Self, Params)
             for _, Name in Value do
                 if Dropdown.Options[Name] then
 
-```
 
-```
                     table.insert(Dropdown.Value, Name)
                 end
             end
@@ -5929,4 +5918,3 @@ if not loaded then
     error(problem, 0)
 end
 return problem
-```
