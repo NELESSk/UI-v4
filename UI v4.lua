@@ -1007,6 +1007,15 @@ local function createUiV9Library()
 			local ins = Instance.new(instance)
             insert(library.instances, ins)
 
+			local rowParent = options.Parent
+			if rowParent and ins:IsA("GuiObject") and options.LayoutOrder == nil then
+				local order = rowParent:GetAttribute("UiV9NextSettingsRow")
+				if order ~= nil then
+					ins.LayoutOrder = order
+					rowParent:SetAttribute("UiV9NextSettingsRow", order + 1)
+				end
+			end
+
 			local strokeParent = instance == "UIStroke" and options.Parent or nil
 			local toggleStroke = strokeParent and (strokeParent.Name == "!toggle" or (strokeParent.Name == "text" and strokeParent.Parent and strokeParent.Parent.Name == "left_components" and strokeParent.Parent.Parent and strokeParent.Parent.Parent.Name == "toggle"))
 			if instance == "UIStroke" and not toggleStroke then
@@ -4388,6 +4397,7 @@ local function createUiV9Library()
 				BackgroundColor3 = rgb(255, 255, 255)
 			})
 			cfg.holder = elements
+			if cfg.stacked then elements:SetAttribute("UiV9NextSettingsRow", 1) end
 
 			local rows = library:create("UIListLayout", {
 				Parent = elements,
@@ -4411,6 +4421,129 @@ local function createUiV9Library()
 			end
 
 			return setmetatable(cfg, library)
+		end
+
+		function library:settings(build)
+			assert(self.settings_parent, "settings must be called on a toggle")
+			assert(type(build) == "function", "settings expects a builder")
+			local owner = self
+			if not owner.settings_wrapper then
+				local header = owner.settings_row
+				local wrapper = library:create("Frame", {
+					Parent = owner.settings_parent,
+					Name = "UiV9SettingsBlock",
+					Size = dim2(1, 0, 0, header.Size.Y.Offset),
+					LayoutOrder = header.LayoutOrder,
+					BackgroundTransparency = 1,
+					BorderSizePixel = 0,
+					Visible = header.Visible,
+				})
+				local layout = library:create("UIListLayout", {
+					Parent = wrapper, Padding = dim(0, 0),
+					HorizontalAlignment = Enum.HorizontalAlignment.Center,
+					SortOrder = Enum.SortOrder.LayoutOrder,
+				})
+				header.Parent = wrapper
+				header.LayoutOrder = 0
+				owner.settings_wrapper = wrapper
+				local function resizeBlock()
+					if wrapper.Parent then
+						local total = 0
+						for _, row in ipairs(wrapper:GetChildren()) do
+							if row:IsA("GuiObject") and row.Visible then
+								total += row.Size.Y.Offset
+							end
+						end
+						wrapper.Size = dim2(1, 0, 0, total)
+					end
+				end
+				owner.settings_resize = resizeBlock
+				library:connection(layout:GetPropertyChangedSignal("AbsoluteContentSize"), resizeBlock)
+				task.defer(function() if not library.unloaded then resizeBlock() end end)
+			end
+			local outer = library:create("Frame", {
+				Parent = owner.settings_wrapper,
+				Name = "UiV9ExpandableSettings",
+				LayoutOrder = #owner.settings_groups + 1,
+				Size = dim2(1, 0, 0, 0),
+				BackgroundTransparency = 1,
+				BorderSizePixel = 0,
+				ClipsDescendants = true,
+				Visible = true,
+			})
+			local content = library:create("Frame", {
+				Parent = outer, Name = "SettingsContent",
+				Position = dim2(0, 7, 0, 0), Size = dim2(1, -7, 0, 0),
+				BackgroundTransparency = 1, BorderSizePixel = 0,
+			})
+			content:SetAttribute("UiV9NextSettingsRow", 1)
+			local rows = library:create("UIListLayout", {
+				Parent = content, Padding = dim(0, 3),
+				HorizontalAlignment = Enum.HorizontalAlignment.Center,
+				SortOrder = Enum.SortOrder.LayoutOrder,
+			})
+			local progress = library:create("NumberValue", {Value = 0})
+			local group = setmetatable({holder = content}, library)
+			local opened, initialized = false, false
+			local height = 0
+			local function render()
+				if library.unloaded or not outer.Parent then return end
+				local fraction = math.clamp(progress.Value, 0, 1)
+				local gap = height > 0 and 3 or 0
+				local visibleHeight = math.floor((height + gap) * fraction + 0.5)
+				content.Position = dim2(0, 7, 0, visibleHeight - height)
+				outer.Size = dim2(1, 0, 0, visibleHeight)
+				if owner.settings_resize then owner.settings_resize() end
+			end
+			local function measure()
+				height = rows.AbsoluteContentSize.Y
+				content.Size = dim2(1, -7, 0, height)
+				render()
+			end
+			local function show(value, instant)
+				if library.unloaded or not outer.Parent then return end
+				value = not not value
+				if initialized and opened == value and not instant then return end
+				initialized, opened = true, value
+				if not value and not instant then library:close_current_popup() end
+				measure()
+				local target = value and 1 or 0
+				if instant then
+					local previous = library.motion_tweens[progress]
+					if previous then previous:Cancel() end
+					progress.Value = target
+					render()
+					return
+				end
+				local duration = (value and 0.36 or 0.52) * math.max(0.35, math.abs(target - progress.Value))
+				library:motion(progress, {Value = target}, duration, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+			end
+			library:connection(progress:GetPropertyChangedSignal("Value"), render)
+			library:connection(rows:GetPropertyChangedSignal("AbsoluteContentSize"), measure)
+			build(group)
+			table.insert(owner.settings_groups, show)
+			show(owner.enabled and owner.settings_row.Visible, true)
+			task.defer(function()
+				if not library.unloaded and outer.Parent then measure() end
+			end)
+			return owner
+		end
+
+		function library:setting(kind, options, children)
+			local supported = {toggle = true, slider = true, dropdown = true, textbox = true, label = true, keybind = true, colorpicker = true}
+			assert(supported[kind], "unknown setting type")
+			assert(type(options) == "table", "setting expects options")
+			assert(children == nil or (kind == "toggle" and type(children) == "function"), "nested settings require a toggle")
+			return self:settings(function(group)
+				local control
+				if kind == "keybind" or kind == "colorpicker" then
+					local row = group:label({name = options.label or options.name or (kind == "keybind" and "Key Bind" or "Color")})
+					control = row[kind](row, options)
+				else
+					control = group[kind](group, options)
+				end
+				if children then control:settings(children) end
+			end)
 		end
 
 		function library:slider(options)
@@ -4441,7 +4574,7 @@ local function createUiV9Library()
 					Text = "",
 					Name = "slider",
 					ZIndex = 1,
-					Size = dim2(1, -8, 0, cfg.name and 40 or 24),
+					Size = dim2(1, -8, 0, cfg.name and 38 or 22),
 					BorderSizePixel = 0,
 					BackgroundTransparency = 1,
 					TextXAlignment = Enum.TextXAlignment.Left,
@@ -4493,7 +4626,7 @@ local function createUiV9Library()
 					BackgroundTransparency = 1,
 					Position = dim2(0, 0, 0, cfg.name and 15 or 0),
 					BorderColor3 = rgb(0, 0, 0),
-					Size = dim2(1, 0, 0, 25),
+					Size = dim2(1, 0, 0, 23),
 					BorderSizePixel = 0,
 					BackgroundColor3 = rgb(255, 255, 255)
 				})
@@ -4503,7 +4636,7 @@ local function createUiV9Library()
 					Name = "slider",
 					Position = dim2(0, 0, 0, 1),
 					BorderColor3 = rgb(0, 0, 0),
-					Size = dim2(1, 0, 0, 10),
+					Size = dim2(1, 0, 0, 8),
 					BorderSizePixel = 0,
 					BackgroundColor3 = themes.preset.outline,
 					Text = "",
@@ -4553,7 +4686,7 @@ local function createUiV9Library()
 					Name = "text",
 					BackgroundTransparency = 1,
 					AnchorPoint = vec2(0.5, 0),
-					Position = dim2(0, 8, 0, 12),
+					Position = dim2(0, 8, 0, 10),
 					Size = dim2(0, 64, 0, 13),
 					BorderSizePixel = 0,
 					TextSize = 13,
@@ -4609,7 +4742,7 @@ local function createUiV9Library()
                 local barWidth = max(1, slider.AbsoluteSize.X)
                 local pad = math.max(18, math.floor(slidertext.TextBounds.X * 0.5) + 4)
                 local x = clamp(math.floor(barWidth * ratio + 0.5), pad, max(pad, barWidth - pad))
-                slidertext.Position = dim2(0, x, 0, 12)
+                slidertext.Position = dim2(0, x, 0, 10)
             end
 			local function moveFill(ratio)
 				targetRatio = ratio
@@ -4698,6 +4831,8 @@ local function createUiV9Library()
 
 		function library:toggle(options)
 			local cfg = {
+				settings_parent = self.holder,
+				settings_groups = {},
 				enabled = options.enabled or nil,
 				name = options.name or "Toggle",
 				flag = options.flag or tostring(random(1,9999999)),
@@ -4725,6 +4860,8 @@ local function createUiV9Library()
 					TextSize = 13,
 					BackgroundColor3 = rgb(255, 255, 255)
 				})
+
+				cfg.settings_row = toggle_holder
 
 				local right_components = library:create("Frame", {
 					Parent = toggle_holder,
@@ -4852,11 +4989,18 @@ local function createUiV9Library()
 				library:motion(accent, {BackgroundTransparency = bool and 0 or 1}, 0.29, Enum.EasingStyle.Sine)
 				library:motion(text, {TextColor3 = bool and rgb(255, 255, 255) or themes.preset.text}, 0.29, Enum.EasingStyle.Sine)
                 flags[cfg.flag] = bool
+                for _, showSettings in ipairs(cfg.settings_groups) do
+                    showSettings(bool)
+                end
                 cfg.callback(bool)
             end
 
             function cfg.set_element_visible(bool)
                 toggle_holder.Visible = bool
+                if cfg.settings_wrapper then cfg.settings_wrapper.Visible = bool end
+                for _, showSettings in ipairs(cfg.settings_groups) do
+                    showSettings(bool and cfg.enabled, true)
+                end
 			end
 
 			library:connection(toggle_holder.MouseButton1Click, function()
@@ -7553,18 +7697,22 @@ local lock = left:section({name = "Lock"})
 selection:toggle({name = "Enabled", flag = "target_selected", tooltip = "Manages selection of the target"})
     :keybind({name = "Aiming", flag = "target_selected_bind"})
 selection:toggle({name = "Auto Select", flag = "auto_select"})
-selection:toggle({name = "Only Select Enemies", flag = "enemy_priority"})
-selection:dropdown({name = "Origin", flag = "distance_priority", items = {"Mouse", "Distance"}, default = "Mouse"})
-selection:slider({name = "Delay", min = 0, max = 1000, default = 40, interval = 1, suffix = "ms", flag = "target_selector_refresh_time"})
+    :settings(function(group)
+        group:toggle({name = "Only Select Enemies", flag = "enemy_priority"})
+        group:dropdown({name = "Origin", flag = "distance_priority", items = {"Mouse", "Distance"}, default = "Mouse"})
+        group:slider({name = "Delay", min = 0, max = 1000, default = 40, interval = 1, suffix = "ms", flag = "target_selector_refresh_time"})
+    end)
 selection:toggle({name = "Wall Check", flag = "wall_check"})
 selection:toggle({name = "Knocked Check", flag = "knocked_check"})
 selection:toggle({name = "ForceField Check", flag = "forcefield_check"})
 selection:toggle({name = "Distance Check", flag = "distance_check"})
 
 lock:toggle({name = "Enabled", flag = "silent_aim"})
-lock:toggle({name = "Auto Shoot", flag = "auto_shoot"})
-lock:dropdown({name = "Aim Bone", flag = "silent_aim_bone", items = {"Hrp", "Head"}, default = "Head"})
-lock:toggle({name = "Invisible Bullets", flag = "invis_bullet"})
+    :settings(function(group)
+        group:toggle({name = "Auto Shoot", flag = "auto_shoot"})
+        group:dropdown({name = "Aim Bone", flag = "silent_aim_bone", items = {"Hrp", "Head"}, default = "Head"})
+        group:toggle({name = "Invisible Bullets", flag = "invis_bullet"})
+    end)
 
 local right = Aiming:column(nil, {stacked = true})
 local aimVisuals = right:section({name = "Visuals"})
@@ -7573,32 +7721,45 @@ other:toggle({name = "Look At", flag = "look_at"})
 other:toggle({name = "Spectate", flag = "spectate"})
 
 aimVisuals:toggle({name = "Tracer", flag = "snap_line"})
-    :colorpicker({name = "Tracer Inline", flag = "snap_line_color", color = hex("#7D0DC3")})
-    :colorpicker({name = "Tracer Outline", flag = "Tracer Outline", color = hex("#000000")})
-aimVisuals:slider({name = "Thickness", min = 1, max = 5, default = 1, interval = 1, flag = "target_snap_line_thickness"})
+    :settings(function(group)
+        group:label({name = "Tracer Inline"}):colorpicker({name = "Tracer Inline", flag = "snap_line_color", color = hex("#7D0DC3")})
+        group:label({name = "Tracer Outline"}):colorpicker({name = "Tracer Outline", flag = "Tracer Outline", color = hex("#000000")})
+        group:slider({name = "Thickness", min = 1, max = 5, default = 1, interval = 1, flag = "target_snap_line_thickness"})
+    end)
 aimVisuals:toggle({name = "Highlight", flag = "target_highlight"})
-    :colorpicker({name = "Outline", flag = "target_highlight_settings", color = hex("#000000")})
-    :colorpicker({name = "Fill", flag = "target_highlight_settings_fill", color = hex("#000000")})
+    :settings(function(group)
+        group:label({name = "Outline"}):colorpicker({name = "Outline", flag = "target_highlight_settings", color = hex("#000000")})
+        group:label({name = "Fill"}):colorpicker({name = "Fill", flag = "target_highlight_settings_fill", color = hex("#000000")})
+    end)
 aimVisuals:toggle({name = "Field Of View", flag = "fov"})
-    :colorpicker({name = "1st Color (Gradient)", flag = "fov_1_settings", color = hex("#7D0DC3"), alpha = 0.5})
-    :colorpicker({name = "2nd Color (Gradient)", flag = "fov_2_settings", color = hex("#7D0DC3"), alpha = 0.5})
-aimVisuals:toggle({name = "Outline", flag = "outline_fov"})
-    :colorpicker({name = "1st Color (Gradient)", flag = "outline_fov_settings_1", color = hex("#000000")})
-    :colorpicker({name = "2nd Color (Gradient)", flag = "outline_fov_settings_2", color = hex("#000000")})
-aimVisuals:slider({name = "Radius", min = 0, max = 1000, default = 100, interval = 1, flag = "fov_radius"})
-aimVisuals:slider({name = "Thickness", min = 0, max = 5, default = 1, interval = 1, flag = "outline_thickness_fov"})
-aimVisuals:slider({name = "Custom Rotation", min = -180, max = 180, default = 0, interval = 1, flag = "custom_rotation_fov"})
-aimVisuals:toggle({name = "Spin", flag = "spin_fov"})
-aimVisuals:slider({name = "Rotation Speed", min = 0, max = 100, default = 100, interval = 1, flag = "spin_speed_fov"})
+    :settings(function(group)
+        group:label({name = "1st Color (Gradient)"}):colorpicker({name = "1st Color (Gradient)", flag = "fov_1_settings", color = hex("#7D0DC3"), alpha = 0.5})
+        group:label({name = "2nd Color (Gradient)"}):colorpicker({name = "2nd Color (Gradient)", flag = "fov_2_settings", color = hex("#7D0DC3"), alpha = 0.5})
+        group:slider({name = "Radius", min = 0, max = 1000, default = 100, interval = 1, flag = "fov_radius"})
+        group:slider({name = "Custom Rotation", min = -180, max = 180, default = 0, interval = 1, flag = "custom_rotation_fov"})
+        group:toggle({name = "Outline", flag = "outline_fov"})
+            :settings(function(outline)
+                outline:label({name = "1st Color (Gradient)"}):colorpicker({name = "1st Color (Gradient)", flag = "outline_fov_settings_1", color = hex("#000000")})
+                outline:label({name = "2nd Color (Gradient)"}):colorpicker({name = "2nd Color (Gradient)", flag = "outline_fov_settings_2", color = hex("#000000")})
+                outline:slider({name = "Thickness", min = 0, max = 5, default = 1, interval = 1, flag = "outline_thickness_fov"})
+            end)
+        group:toggle({name = "Spin", flag = "spin_fov"})
+            :settings(function(spin)
+                spin:slider({name = "Rotation Speed", min = 0, max = 100, default = 100, interval = 1, flag = "spin_speed_fov"})
+            end)
+    end)
 if library.config_flags["fov"] then library.config_flags["fov"](false) end
 
 local miscColumn = Misc:column(nil, {stacked = true})
 local miscSection = miscColumn:section({name = "Ui-v9 Controls"})
 miscSection:toggle({name = "Smooth Toggle", flag = "uiv9_demo_toggle", default = true})
-miscSection:slider({name = "Click to Jump", flag = "uiv9_demo_slider", min = 0, max = 100, default = 60, interval = 1})
-miscSection:dropdown({name = "Animated Dropdown", flag = "uiv9_demo_dropdown", items = {"Smooth", "Faster", "Soft"}, default = "Smooth"})
-miscSection:toggle({name = "Color Picker", flag = "uiv9_demo_color_toggle"})
-    :colorpicker({name = "Draggable Picker", flag = "uiv9_demo_color", color = hex("#9165FF")})
+    :settings(function(group)
+        group:slider({name = "Click to Jump", flag = "uiv9_demo_slider", min = 0, max = 100, default = 60, interval = 1})
+        group:dropdown({name = "Animated Dropdown", flag = "uiv9_demo_dropdown", items = {"Smooth", "Faster", "Soft"}, default = "Smooth"})
+        group:label({name = "Key Bind"}):keybind({name = "Preview Bind", flag = "uiv9_demo_bind", show_in_list = false})
+        group:toggle({name = "Color Picker", flag = "uiv9_demo_color_toggle"})
+            :setting("colorpicker", {label = "Color", name = "Draggable Picker", flag = "uiv9_demo_color", color = hex("#9165FF")})
+    end)
 
 local logSection = miscColumn:section({name = "Logs"})
 logSection:button_holder({})
@@ -7623,18 +7784,28 @@ local section = visualsColumn:section({name = "General", toggle = false})
 section:toggle({name = "Enabled", flag = "Enabled", callback = update_elements})
 section:toggle({name = "Player", flag = "Preview_Player", default = true, callback = update_elements})
 section:toggle({name = "Names", flag = "Names", callback = update_elements})
-    :colorpicker({flag = "Name_Color", callback = update_elements})
-local boxes = section:toggle({name = "Boxes", flag = "Boxes", callback = update_elements})
-section:dropdown({name = "Box Type", flag = "Box_Type", items = {"Corner", "Full"}, default = "Corner", callback = update_elements})
-boxes:colorpicker({name = "Box Color", flag = "Box_Color", callback = update_elements})
-local hp = section:toggle({name = "Healthbar", flag = "Healthbar", callback = update_elements})
-hp:colorpicker({name = "High HP Color", flag = "Health_High", color = hex("#53E578"), callback = update_elements})
-hp:colorpicker({name = "Low HP Color", flag = "Health_Low", color = hex("#FF4545"), callback = update_elements})
+    :settings(function(group)
+        group:label({name = "Name Color"}):colorpicker({flag = "Name_Color", callback = update_elements})
+    end)
+section:toggle({name = "Boxes", flag = "Boxes", callback = update_elements})
+    :settings(function(group)
+        group:dropdown({name = "Box Type", flag = "Box_Type", items = {"Corner", "Full"}, default = "Corner", callback = update_elements})
+        group:label({name = "Box Color"}):colorpicker({name = "Box Color", flag = "Box_Color", callback = update_elements})
+    end)
+section:toggle({name = "Healthbar", flag = "Healthbar", callback = update_elements})
+    :settings(function(group)
+        group:label({name = "High HP Color"}):colorpicker({name = "High HP Color", flag = "Health_High", color = hex("#53E578"), callback = update_elements})
+        group:label({name = "Low HP Color"}):colorpicker({name = "Low HP Color", flag = "Health_Low", color = hex("#FF4545"), callback = update_elements})
+    end)
 section:toggle({name = "Health Number", flag = "Preview_Health_Number", default = false, callback = update_elements})
 section:toggle({name = "Distance", flag = "Distance", callback = update_elements})
-    :colorpicker({name = "Distance Color", flag = "Distance_Color", callback = update_elements})
+    :settings(function(group)
+        group:label({name = "Distance Color"}):colorpicker({flag = "Distance_Color", callback = update_elements})
+    end)
 section:toggle({name = "Weapon", flag = "Weapon", callback = update_elements})
-    :colorpicker({name = "Weapon Color", flag = "Weapon_Color", callback = update_elements})
+    :settings(function(group)
+        group:label({name = "Weapon Color"}):colorpicker({flag = "Weapon_Color", callback = update_elements})
+    end)
 
 esp = window.esp_section:esp_preview({})
 if library.unloaded then return end
