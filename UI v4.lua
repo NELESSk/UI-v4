@@ -6064,18 +6064,20 @@ local function createUiV9Library()
 
 				local plus = library:create("TextLabel", {
 					Parent = contrast,
-					TextWrapped = true,
+					TextWrapped = false,
 					TextColor3 = themes.preset.text,
 					BorderColor3 = rgb(0, 0, 0),
-					ZIndex = 2;
+					ZIndex = 4;
 					Text = "-",
 					Name = "plus",
-					Size = dim2(1, -4, 1, 0),
-					Position = dim2(0, 0, 0, -1),
+					Size = dim2(0, 16, 1, 0),
+					Position = dim2(1, -19, 0, 0),
 					BackgroundTransparency = 1,
-					TextXAlignment = Enum.TextXAlignment.Right,
+					TextXAlignment = Enum.TextXAlignment.Center,
+					TextYAlignment = Enum.TextYAlignment.Center,
+					TextSize = 13,
 					FontFace = library.font,
-					TextTruncate = Enum.TextTruncate.AtEnd,
+					TextTruncate = Enum.TextTruncate.None,
 					BorderSizePixel = 0,
 					BackgroundColor3 = rgb(255, 255, 255)
 				})
@@ -6089,11 +6091,11 @@ local function createUiV9Library()
 					Parent = contrast,
 					FontFace = library.font,
 					TextColor3 = themes.preset.text,
-					ZIndex = 2;
+					ZIndex = 3;
 					BorderColor3 = rgb(0, 0, 0),
 					Text = "aa",
 					Name = "text",
-					Size = dim2(1, -4, 1, 0),
+					Size = dim2(1, -24, 1, 0),
 					Position = dim2(0, 4, 0, -1),
 					BackgroundTransparency = 1,
 					TextXAlignment = Enum.TextXAlignment.Left,
